@@ -43,6 +43,8 @@ RESOLVED_MESSAGE = "Memory is back within the configured limits."
 ACCEPTED_MESSAGE = ("The remaining memory increases were already accepted by a maintainer; "
                     "nothing left to review.")
 SUPERSEDED_MESSAGE = "Superseded by a newer MemBrowse review."
+NO_REPORT_MESSAGE = ("No memory report for this commit (its build was skipped); "
+                     "nothing crosses a limit.")
 
 
 _PERMISSION_HINT = (
@@ -114,6 +116,22 @@ def _list_reviews(pr_number: str) -> list[_Review]:
     return reviews
 
 
+def find_pr_for_commit(commit_sha: str) -> Optional[str]:
+    """The number of the open PR whose head is ``commit_sha``, or None.
+
+    Searches by SHA, which also finds PRs from forks (a workflow_run event
+    does not list those in ``pull_requests``)."""
+    output = subprocess.run(
+        ['gh', 'pr', 'list', '--state', 'open', '--search', commit_sha,
+         '--json', 'number,headRefOid'],
+        check=True, capture_output=True, timeout=GH_LIST_COMMENTS_TIMEOUT,
+    ).stdout.decode('utf-8')
+    for pr in json.loads(output or '[]'):
+        if str(pr.get('headRefOid', '')).lower().startswith(commit_sha.lower()):
+            return str(pr['number'])
+    return None
+
+
 def _pr_head_sha(pr_number: str) -> str:
     return _gh([f'repos/{{owner}}/{{repo}}/pulls/{pr_number}', '--jq', '.head.sha']).strip()
 
@@ -167,6 +185,7 @@ def sync_review(
     reasons: list[ReviewReason],
     commit_sha: Optional[str] = None,
     dashboard_url: Optional[str] = None,
+    resolved_message: str = RESOLVED_MESSAGE,
 ) -> None:
     """
     Request changes on a PR while ``reasons`` is non-empty, and dismiss the
@@ -179,6 +198,8 @@ def sync_review(
             the PR has moved on to a newer head, nothing is done, so that a
             late run cannot undo the verdict on a newer commit.
         dashboard_url: Link to the change on MemBrowse, for the review text
+        resolved_message: Why an open review is dismissed when ``reasons``
+            is empty
 
     Raises:
         subprocess.CalledProcessError: If a gh command fails
@@ -203,7 +224,7 @@ def sync_review(
     pending = _not_accepted(reasons, reviews)
 
     if not pending:
-        message = RESOLVED_MESSAGE if not reasons else ACCEPTED_MESSAGE
+        message = resolved_message if not reasons else ACCEPTED_MESSAGE
         for review in active:
             logger.info("Nothing left to review; dismissing MemBrowse review %d",
                         review.review_id)

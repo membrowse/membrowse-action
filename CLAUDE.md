@@ -99,6 +99,8 @@ membrowse summary <commit-sha> --api-key "$API_KEY" --api-url "https://api.membr
 
 Used by the `comment-action` to post consolidated PR comments that summarize memory changes across all targets for a commit.
 
+Exit codes: 0 on success, 2 when MemBrowse has no report for the commit (the API's "No reports found" 404, e.g. a build the workflow skipped), 1 on any other error. The `comment-action` posts nothing on 2 and, with `request_changes`, dismisses an open MemBrowse review (`github_comment --no-report`), unless the `workflow_run` that triggered it failed.
+
 #### `membrowse onboard` - Historical Analysis
 
 Analyzes memory footprints across multiple historical commits and uploads them to the MemBrowse platform:

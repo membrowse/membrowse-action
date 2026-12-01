@@ -49,9 +49,10 @@ OVER_BUDGET = _summary(alerts={'budgets': [{
 class FakeGh:
     """Stands in for the gh CLI: PR comments, the PR head and its reviews."""
 
-    def __init__(self, reviews=None, head=HEAD, fail_reviews=False):
+    def __init__(self, reviews=None, head=HEAD, fail_reviews=False, prs=None):
         self.reviews = reviews or []
         self.head = head
+        self.prs = [{'number': 42, 'headRefOid': head}] if prs is None else prs
         self.fail_reviews = fail_reviews
         self.calls = []
 
@@ -62,7 +63,9 @@ class FakeGh:
         if '/reviews' in path and self.fail_reviews and 'POST' in cmd:
             raise subprocess.CalledProcessError(
                 1, cmd, stderr=b'HTTP 403: Resource not accessible by integration')
-        if path.endswith('/reviews?per_page=100'):
+        if cmd[:3] == ['gh', 'pr', 'list']:
+            stdout = json.dumps(self.prs)
+        elif path.endswith('/reviews?per_page=100'):
             stdout = ''.join(json.dumps(review) + '\n' for review in self.reviews)
         elif path.endswith('/pulls/42'):
             stdout = self.head + '\n'
@@ -369,3 +372,65 @@ def test_absolute_limit_regrown_asks_again(tmp_path):
     [body] = gh.requested
     # pylint: disable=protected-access
     assert github_review._review_keys(body) == {'stm32/FLASH/Absolute limit': 12_048}
+
+
+def _resolve_no_report(gh, **kwargs):
+    kwargs.setdefault('request_changes', True)
+    with mock.patch.object(github_comment, 'is_gh_cli_available', return_value=True), \
+            mock.patch.object(github_comment.subprocess, 'run', gh), \
+            mock.patch.object(github_review.subprocess, 'run', gh):
+        github_comment.resolve_review_without_report(HEAD, **kwargs)
+
+
+def test_no_report_dismisses_open_review():
+    """A commit whose build was skipped crosses no limit: the open MemBrowse
+    review is dismissed, found through the PR whose head is the commit."""
+    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH/min_change'])])
+    _resolve_no_report(gh)
+    assert gh.dismissed == [5] and not gh.requested
+    [(_, body)] = gh.edited
+    assert github_review.NO_REPORT_MESSAGE in body
+    assert github_review._review_keys(body) == {}  # pylint: disable=protected-access
+    assert not any(cmd[:3] == ['gh', 'pr', 'comment'] for cmd in gh.calls)
+
+
+def test_no_report_keeps_accepted_dismissals():
+    """A maintainer's dismissal is left as it is (it keeps its keys)."""
+    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH/min_change'])])
+    _resolve_no_report(gh)
+    assert not gh.dismissed and not gh.edited and not gh.requested
+
+
+def test_no_report_without_request_changes_does_nothing():
+    """Without request_changes a missing report touches nothing."""
+    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH/min_change'])])
+    _resolve_no_report(gh, request_changes=False)
+    assert not gh.calls
+
+
+def test_no_report_without_open_pr():
+    """No open PR has the commit as its head: nothing is updated."""
+    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH/min_change'])],
+                prs=[{'number': 7, 'headRefOid': 'b' * 40}])
+    _resolve_no_report(gh)
+    assert not gh.dismissed and not gh.edited
+
+
+def test_no_report_stale_commit():
+    """The PR has moved on from the commit: its review is left alone."""
+    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH/min_change'])], head='b' * 40)
+    _resolve_no_report(gh, pr_number='42')
+    assert not gh.dismissed and not gh.edited
+
+
+def test_cli_no_report():
+    """--no-report needs --commit-sha and reaches resolve_review_without_report."""
+    argv = ['github_comment', '--no-report', '--commit-sha', HEAD, '--request-changes',
+            '--pr-number', '42']
+    with mock.patch.object(sys, 'argv', argv), \
+            mock.patch.object(github_comment, 'resolve_review_without_report') as resolve:
+        github_comment.main()
+    resolve.assert_called_once_with(HEAD, '42', True)
+    with mock.patch.object(sys, 'argv', ['github_comment', '--no-report']), \
+            pytest.raises(SystemExit):
+        github_comment.main()

@@ -24,13 +24,12 @@ from .github_common import (
     handle_comment_error,
     configure_logging,
 )
-from .github_review import ReviewReason, handle_review_error, sync_review
+from .budget_alerts import ABSOLUTE_LIMIT, INCREASE_THRESHOLD
+from .github_review import (
+    NO_REPORT_MESSAGE, ReviewReason, find_pr_for_commit, handle_review_error, sync_review,
+)
 
 logger = logging.getLogger(__name__)
-
-# The names the platform gives the alerts of a target's limits.
-ABSOLUTE_LIMIT = 'Absolute limit'
-INCREASE_THRESHOLD = 'Increase threshold'
 
 # Unique marker to identify MemBrowse comments
 COMMENT_MARKER = "<!-- membrowse-pr-comment -->"
@@ -211,6 +210,40 @@ def _update_review(
             commit_sha=commit_sha,
             dashboard_url=context.get('dashboard_url') or None,
         )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError) as e:
+        handle_review_error(e)
+
+
+def resolve_review_without_report(
+    commit_sha: str,
+    pr_number: Optional[str] = None,
+    request_changes: bool = False,
+) -> None:
+    """
+    Handle a commit MemBrowse has no report for, because the workflow skipped
+    its build (e.g. a PR whose changes no longer touch source files). Nothing
+    is posted; with request_changes, an open MemBrowse change request is
+    dismissed, since nothing in the commit crosses a limit.
+
+    Args:
+        commit_sha: The PR head commit that has no report
+        pr_number: The PR; looked up from the commit when not given
+        request_changes: Whether the request_changes option is on
+    """
+    if not request_changes:
+        logger.info("No MemBrowse report for %s; nothing to post", commit_sha[:12])
+        return
+    if not is_gh_cli_available():
+        logger.warning("GitHub CLI (gh) not available; cannot update the MemBrowse review")
+        return
+    try:
+        pr = pr_number or find_pr_for_commit(commit_sha)
+        if not pr:
+            logger.info("No open PR has %s as its head; nothing to update", commit_sha[:12])
+            return
+        logger.info("No MemBrowse report for %s; clearing any MemBrowse change request on PR #%s",
+                    commit_sha[:12], pr)
+        sync_review(pr, [], commit_sha=commit_sha, resolved_message=NO_REPORT_MESSAGE)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError) as e:
         handle_review_error(e)
 
@@ -604,7 +637,21 @@ def main():
         help='Commit the summary or results are for; with --request-changes, the review is left '
              'alone when the PR has a newer head'
     )
+    parser.add_argument(
+        '--no-report',
+        dest='no_report',
+        action='store_true',
+        help='MemBrowse has no report for --commit-sha (its build was skipped): post no '
+             'comment, and with --request-changes dismiss an open MemBrowse review, since '
+             'the commit crosses no limit'
+    )
     args = parser.parse_args()
+
+    if args.no_report:
+        if not args.commit_sha:
+            parser.error("--commit-sha is required with --no-report")
+        resolve_review_without_report(args.commit_sha, args.pr_number, args.request_changes)
+        return
 
     # Summary JSON mode: extract PR number, render, and post in one step
     if args.summary_json:

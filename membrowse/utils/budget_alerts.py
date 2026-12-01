@@ -2,6 +2,11 @@
 
 from typing import Iterator, NamedTuple
 
+# The names the platform gives the alerts of a target's limits. The usage of
+# an increase-threshold alert is the region's growth, not its total use.
+ABSOLUTE_LIMIT = 'Absolute limit'
+INCREASE_THRESHOLD = 'Increase threshold'
+
 
 class BudgetRegionAlert(NamedTuple):
     """Represents a budget alert for a specific memory region."""

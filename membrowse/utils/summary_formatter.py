@@ -11,7 +11,7 @@ from typing import Any
 
 from jinja2 import Environment, FileSystemLoader
 
-from .budget_alerts import iter_budget_alerts
+from .budget_alerts import INCREASE_THRESHOLD, iter_budget_alerts
 
 
 # ── Shared helpers ──────────────────────────────────────────────────
@@ -71,7 +71,9 @@ def enrich_sections(sections_data: dict) -> tuple[list[dict], dict[str, list[dic
 def process_alerts(alerts_data: dict | None) -> list[dict]:
     """Convert raw budget alert data to list of dicts."""
     budgets = alerts_data.get('budgets', []) if alerts_data else []
-    return [alert._asdict() for alert in iter_budget_alerts(budgets)]
+    # is_growth: an increase threshold's usage is the region's growth.
+    return [{**alert._asdict(), 'is_growth': alert.budget_name == INCREASE_THRESHOLD}
+            for alert in iter_budget_alerts(budgets)]
 
 
 # ── Per-file changes ────────────────────────────────────────────────
