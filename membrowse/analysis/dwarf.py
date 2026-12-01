@@ -53,6 +53,27 @@ _CODE_TAGS = frozenset({'DW_TAG_subprogram', 'DW_TAG_inlined_subroutine'})
 _FILE_SCOPE_TAGS = frozenset({
     'DW_TAG_compile_unit', 'DW_TAG_partial_unit', 'DW_TAG_namespace'})
 
+# DIEs the DIE walk hands to _process_die_for_dictionaries_optimized
+_SYMBOL_TAGS = frozenset({
+    'DW_TAG_subprogram', 'DW_TAG_variable',
+    'DW_TAG_formal_parameter', 'DW_TAG_inlined_subroutine'})
+
+# DIEs whose children can never describe a symbol, so the DIE walk does not
+# descend into them: enumerators, unnamed parameter types, subranges and
+# call-site parameters. Producers give most of them a DW_AT_sibling, which
+# lets pyelftools step over the subtree without parsing it; on the
+# micropython ESP32 fixture they hold over a third of all DIEs. Structure,
+# union and class types are walked, since C++ puts member functions and
+# static data members in them.
+_SYMBOL_FREE_SUBTREE_TAGS = frozenset({
+    'DW_TAG_enumeration_type', 'DW_TAG_subroutine_type', 'DW_TAG_array_type',
+    'DW_TAG_call_site', 'DW_TAG_GNU_call_site'})
+
+# In C, structures and unions hold only members, never functions or variables
+_C_AGGREGATE_TAGS = frozenset({'DW_TAG_structure_type', 'DW_TAG_union_type'})
+# DW_LANG_C89, DW_LANG_C, DW_LANG_C99, DW_LANG_C11, DW_LANG_C17
+_C_LANGUAGES = frozenset({0x01, 0x02, 0x0c, 0x1d, 0x2c})
+
 
 def _is_file_scope_definition(die, spec_die) -> bool:
     """A variable or function defined at file (or namespace) scope, not a
@@ -888,21 +909,20 @@ class DWARFProcessor:  # pylint: disable=too-many-instance-attributes,too-few-pu
             cu_high_pc: CU ending address
         """
         stack = deque([die])
+        lang = die.attributes.get('DW_AT_language')
+        skip = (_SYMBOL_FREE_SUBTREE_TAGS | _C_AGGREGATE_TAGS
+                if lang is not None and lang.value in _C_LANGUAGES
+                else _SYMBOL_FREE_SUBTREE_TAGS)
 
         while stack:
             current_die = stack.pop()
+            tag = current_die.tag
 
-            relevant_tags = {
-                'DW_TAG_subprogram',
-                'DW_TAG_variable',
-                'DW_TAG_formal_parameter',
-                'DW_TAG_inlined_subroutine'}
+            if tag not in skip:
+                stack.extend(current_die.iter_children())
 
-            for child_die in current_die.iter_children():
-                stack.append(child_die)
-
-            if hasattr(current_die, 'tag') and current_die.tag:
-                if current_die.tag not in relevant_tags:
+            if tag:
+                if tag not in _SYMBOL_TAGS:
                     continue
                 self._process_die_for_dictionaries_optimized(
                     current_die, file_entries, cu_source_file, cu_low_pc, cu_high_pc)
