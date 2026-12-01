@@ -845,3 +845,25 @@ def _patched_expand_template_args(func):
 _itd._expand_template_args = _patched_expand_template_args
 
 _itd._parse_encoding = _patched_parse_encoding
+
+
+# Upstream stores cv-qualifiers and ABI tags in frozensets and prints them in
+# set iteration order, which depends on PYTHONHASHSEED for strings, so the
+# same symbol could demangle differently from one run to the next. Render
+# qualifiers in c++filt's order and ABI tags sorted (compilers mangle them
+# sorted, so this is also their mangled order).
+_CV_ORDER = ('const', 'volatile', 'restrict')
+_orig_qualnode_str = _itd.QualNode.__str__
+
+
+def _patched_qualnode_str(self):
+    if self.kind == 'abi':
+        return str(self.value) + ''.join(
+            '[abi:' + tag + ']' for tag in sorted(self.qual))
+    if self.kind == 'cv_qual':
+        return ' '.join(
+            [str(self.value)] + [q for q in _CV_ORDER if q in self.qual])
+    return _orig_qualnode_str(self)
+
+
+_itd.QualNode.__str__ = _patched_qualnode_str
