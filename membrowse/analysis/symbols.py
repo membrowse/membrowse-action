@@ -287,13 +287,8 @@ class SymbolExtractor:  # pylint: disable=too-few-public-methods
                 # Get symbol visibility
                 visibility = 'DEFAULT'  # Default value
                 try:
-                    if hasattr(
-                            symbol,
-                            'st_other') and hasattr(
-                            symbol['st_other'],
-                            'visibility'):
-                        visibility = symbol['st_other']['visibility'].replace(
-                            'STV_', '')
+                    visibility = symbol['st_other']['visibility'].replace(
+                        'STV_', '')
                 except (KeyError, AttributeError):
                     pass
 
