@@ -28,6 +28,10 @@ from .github_review import ReviewReason, handle_review_error, sync_review
 
 logger = logging.getLogger(__name__)
 
+# The names the platform gives the alerts of a target's limits.
+ABSOLUTE_LIMIT = 'Absolute limit'
+INCREASE_THRESHOLD = 'Increase threshold'
+
 # Unique marker to identify MemBrowse comments
 COMMENT_MARKER = "<!-- membrowse-pr-comment -->"
 
@@ -146,31 +150,46 @@ def _should_create(context: dict, threshold: Optional[ChangeThreshold]) -> bool:
     return False
 
 
+def _alert_text(target_name: str, alert: dict) -> str:
+    """The review line for one budget or limit alert."""
+    region, name = alert['region'], alert['budget_name']
+    if name == INCREASE_THRESHOLD:
+        # The usage of an increase-threshold alert is the region's growth.
+        return (f"**{target_name}** {region} grew by {alert['usage']:,} bytes, over the "
+                f"*{name}* ({alert['limit']:,} bytes) by {alert['exceeded']:,} bytes")
+    kind = '' if name == ABSOLUTE_LIMIT else 'budget '
+    return (f"**{target_name}** {region}: {alert['usage']:,} bytes exceeds {kind}"
+            f"*{name}* ({alert['limit']:,} bytes) by {alert['exceeded']:,} bytes")
+
+
 def review_reasons(
     context: dict, threshold: Optional[ChangeThreshold] = None,
 ) -> list[ReviewReason]:
     """
     Why a PR should get a change request: every budget alert, and, with a
     threshold, every region that grew by at least it. Shrinking never counts.
+
+    Each reason is keyed by target, region and the limit it crossed (the
+    budget's name, or ``min_change``), so that the usage it records is always
+    of one kind: an increase threshold measures growth, the other limits use.
     """
     reasons = []
     for target in context.get('targets', []):
         name = target.get('name', 'Unknown')
         for alert in target.get('alerts', []):
             reasons.append(ReviewReason(
-                f"{name}/{alert['region']}",
-                f"**{name}** {alert['region']}: {alert['usage']:,} bytes exceeds budget "
-                f"*{alert['budget_name']}* ({alert['limit']:,} bytes) by "
-                f"{alert['exceeded']:,} bytes",
+                f"{name}/{alert['region']}/{alert['budget_name']}",
+                _alert_text(name, alert),
                 alert['usage'],
             ))
         if threshold is None:
             continue
         for region in target.get('regions', []):
             if region.get('delta', 0) > 0 and _region_reaches(region, threshold):
+                region_name = region.get('name', 'Unknown')
                 reasons.append(ReviewReason(
-                    f"{name}/{region.get('name', 'Unknown')}",
-                    f"**{name}** {region.get('name', 'Unknown')} grew by "
+                    f"{name}/{region_name}/min_change",
+                    f"**{name}** {region_name} grew by "
                     f"{region['delta_str']} bytes ({region['delta_pct_str']}), "
                     f"at least the {threshold} threshold",
                     region.get('used_size', 0),

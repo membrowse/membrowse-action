@@ -12,11 +12,12 @@ One MemBrowse review is kept per PR, found by a marker in its body:
 - over a limit and no review is active: a new one is submitted;
 - back within the limits: the active review is dismissed by the action.
 
-A region named in a review a maintainer dismissed is accepted at the usage it
-had then: it is left out of later reviews until it grows past that usage, and
+A region named in a review a maintainer dismissed is accepted, for the limit
+it crossed, at the usage it had then (its growth, for an increase threshold):
+it is left out of later reviews until it grows past that usage, and
 a review left with nothing else to ask about is dismissed by the action too.
 
-The review body records which target/region pairs it named, with their usage,
+The review body records which target/region/limit keys it named, with their usage,
 so the action can tell a maintainer's dismissal (keys kept) from its own (keys
 cleared before dismissing).
 
@@ -52,10 +53,11 @@ _PERMISSION_HINT = (
 
 
 class ReviewReason(NamedTuple):
-    """One reason to request changes: ``key`` names the target and region
-    (to recognise a dismissed review), ``text`` is the line shown to people,
-    ``used`` is the region's usage in bytes (an accepted region is flagged
-    again only once it grows past the usage it was accepted at)."""
+    """One reason to request changes: ``key`` names the target, region and
+    limit (to recognise a dismissed review), ``text`` is the line shown to
+    people, ``used`` is what the limit measures in bytes, the region's usage
+    or, for an increase threshold, its growth (an accepted key is flagged
+    again only once it goes past the value it was accepted at)."""
     key: str
     text: str
     used: int = 0
