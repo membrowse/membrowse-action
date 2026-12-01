@@ -101,7 +101,7 @@ def _field(cmd, name):
 
 
 # The usage each key has in GREW / OVER_BUDGET, as a review of them records it.
-USED = {'stm32/FLASH': 12_048, 'stm32/RAM': 5_000}
+USED = {'stm32/FLASH/min_change': 12_048, 'stm32/RAM/ram': 5_000}
 
 
 def _review(review_id, state, keys, used=None):
@@ -128,14 +128,14 @@ def test_reasons_alerts_without_threshold():
     """Without min_change only budget alerts count."""
     assert not review_reasons(_context(GREW))
     reasons = review_reasons(_context(OVER_BUDGET))
-    assert [reason.key for reason in reasons] == ['stm32/RAM']
+    assert [reason.key for reason in reasons] == ['stm32/RAM/ram']
     assert '904 bytes' in reasons[0].text and '*ram*' in reasons[0].text
 
 
 @pytest.mark.parametrize('response, threshold, keys', [
-    (GREW, ChangeThreshold(2048), ['stm32/FLASH']),
+    (GREW, ChangeThreshold(2048), ['stm32/FLASH/min_change']),
     (GREW, ChangeThreshold(2049), []),
-    (GREW, ChangeThreshold(20, percent=True), ['stm32/FLASH']),
+    (GREW, ChangeThreshold(20, percent=True), ['stm32/FLASH/min_change']),
     (SHRANK, ChangeThreshold(1), []),  # shrinking never asks for changes
     (SMALL, ChangeThreshold(512), []),
 ])
@@ -173,16 +173,16 @@ def test_nothing_to_do(tmp_path):
 
 def test_updates_active_request(tmp_path):
     """Still over a limit on a later push: the same review is edited."""
-    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH'])])
+    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH/min_change'])])
     _post(tmp_path, OVER_BUDGET, gh)
     assert not gh.requested
     assert [review_id for review_id, _ in gh.edited] == [5]
-    assert 'stm32/RAM' in gh.edited[0][1]
+    assert 'stm32/RAM/ram' in gh.edited[0][1]
 
 
 def test_dismisses_when_fixed(tmp_path):
     """Back within limits: the action clears the keys and dismisses its review."""
-    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH'])])
+    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH/min_change'])])
     _post(tmp_path, SHRANK, gh, min_change='1KB')
     assert gh.dismissed == [5]
     [(review_id, body)] = gh.edited
@@ -192,30 +192,30 @@ def test_dismisses_when_fixed(tmp_path):
 
 def test_maintainer_dismissal_is_respected(tmp_path):
     """A maintainer dismissed the request for these regions: do not ask again."""
-    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH'])])
+    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH/min_change'])])
     _post(tmp_path, GREW, gh, min_change='1KB')
     assert not gh.requested
 
 
 def test_accepted_region_grown_further_asks_again(tmp_path):
     """FLASH was accepted at a smaller usage and has grown past it since."""
-    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH'], used={'stm32/FLASH': 11_000})])
+    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH/min_change'], used={'stm32/FLASH/min_change': 11_000})])
     _post(tmp_path, GREW, gh, min_change='1KB')
     [body] = gh.requested
     # pylint: disable=protected-access
-    assert github_review._review_keys(body) == {'stm32/FLASH': 12_048}
+    assert github_review._review_keys(body) == {'stm32/FLASH/min_change': 12_048}
 
 
 def test_accepted_region_at_or_below_accepted_usage(tmp_path):
     """FLASH accepted at a larger usage than it has now: not flagged."""
-    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH'], used={'stm32/FLASH': 20_000})])
+    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH/min_change'], used={'stm32/FLASH/min_change': 20_000})])
     _post(tmp_path, GREW, gh, min_change='1KB')
     assert not gh.requested
 
 
 def test_new_region_asks_again(tmp_path):
     """A region the dismissed review did not name gets a new request."""
-    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH'])])
+    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH/min_change'])])
     _post(tmp_path, OVER_BUDGET, gh)
     assert len(gh.requested) == 1
 
@@ -224,19 +224,19 @@ def test_new_request_leaves_out_accepted_regions(tmp_path):
     """A new request names only the regions nobody accepted yet."""
     both = _summary([_region('FLASH', 10_000, 12_048)],
                     alerts=OVER_BUDGET['data']['targets'][0]['alerts'])
-    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH'])])
+    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH/min_change'])])
     _post(tmp_path, both, gh, min_change='1KB')
     [body] = gh.requested
     # pylint: disable=protected-access
-    assert github_review._review_keys(body) == {'stm32/RAM': 5_000}
+    assert github_review._review_keys(body) == {'stm32/RAM/ram': 5_000}
     assert 'FLASH' not in body.split('-->', 2)[2]
 
 
 def test_accepted_region_does_not_keep_review_open(tmp_path):
     """FLASH accepted, RAM flagged then fixed while FLASH is still over: the
     active review is dismissed rather than kept open for FLASH alone."""
-    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH']),
-                 _review(6, 'CHANGES_REQUESTED', ['stm32/RAM'])])
+    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH/min_change']),
+                 _review(6, 'CHANGES_REQUESTED', ['stm32/RAM/ram'])])
     _post(tmp_path, GREW, gh, min_change='1KB')
     assert gh.dismissed == [6] and not gh.requested
     [(review_id, body)] = gh.edited
@@ -245,7 +245,7 @@ def test_accepted_region_does_not_keep_review_open(tmp_path):
 
 def test_resolved_then_regressed_asks_again(tmp_path):
     """The action's own dismissal (keys cleared) does not count as accepted."""
-    resolved = _review(5, 'DISMISSED', ['stm32/FLASH'])
+    resolved = _review(5, 'DISMISSED', ['stm32/FLASH/min_change'])
     resolved['body'] = github_review._resolved_body(resolved['body'])  # pylint: disable=protected-access
     gh = FakeGh([resolved])
     _post(tmp_path, GREW, gh, min_change='1KB')
@@ -261,7 +261,7 @@ def test_ignores_other_reviews(tmp_path):
 
 def test_finds_reviews_posted_with_a_personal_token(tmp_path):
     """The author type is not checked: a review a PAT posted is still found."""
-    review = {**_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH']), 'type': 'User'}
+    review = {**_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH/min_change']), 'type': 'User'}
     gh = FakeGh([review])
     _post(tmp_path, SHRANK, gh, min_change='1KB')
     assert gh.dismissed == [5]
@@ -269,8 +269,8 @@ def test_finds_reviews_posted_with_a_personal_token(tmp_path):
 
 def test_one_active_review_is_kept(tmp_path):
     """Several active reviews: the newest is updated, the older dismissed."""
-    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH']),
-                 _review(6, 'CHANGES_REQUESTED', ['stm32/FLASH'])])
+    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH/min_change']),
+                 _review(6, 'CHANGES_REQUESTED', ['stm32/FLASH/min_change'])])
     _post(tmp_path, GREW, gh, min_change='1KB')
     assert gh.dismissed == [5] and not gh.requested
     assert [review_id for review_id, _ in gh.edited] == [5, 6]
@@ -279,7 +279,7 @@ def test_one_active_review_is_kept(tmp_path):
 
 def test_stale_commit_is_skipped(tmp_path):
     """A run for an older commit leaves the newer head's review alone."""
-    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH'])], head='b' * 40)
+    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH/min_change'])], head='b' * 40)
     _post(tmp_path, SHRANK, gh, min_change='1KB', commit_sha=HEAD)
     assert not gh.dismissed and not gh.requested
     assert not any(arg.endswith('/reviews?per_page=100') for cmd in gh.calls for arg in cmd)
@@ -323,3 +323,49 @@ def test_cli_file_mode_passes_commit_sha(tmp_path):
         github_comment.main()
     assert post.call_args.kwargs['request_changes'] is True
     assert post.call_args.kwargs['commit_sha'] == HEAD
+
+
+LIMITS = _summary([_region('FLASH', 10_000, 12_048)], alerts={'budgets': [
+    {'budget_name': 'Absolute limit', 'exceeded_regions': ['FLASH'],
+     'current_usage': {'FLASH': 12_048}, 'limits': {'FLASH': 12_000},
+     'exceeded_by': {'FLASH': 48}},
+    {'budget_name': 'Increase threshold', 'exceeded_regions': ['FLASH'],
+     'current_usage': {'FLASH': 2_048}, 'limits': {'FLASH': 1_024},
+     'exceeded_by': {'FLASH': 1_024}},
+]})
+
+
+def test_limits_on_one_region_are_kept_apart():
+    """An absolute limit (usage) and an increase threshold (growth) on the
+    same region are separate reasons, each with its own kind of value."""
+    reasons = review_reasons(_context(LIMITS))
+    assert {r.key: r.used for r in reasons} == {
+        'stm32/FLASH/Absolute limit': 12_048,
+        'stm32/FLASH/Increase threshold': 2_048,
+    }
+    texts = {r.key: r.text for r in reasons}
+    assert 'FLASH grew by 2,048 bytes, over the *Increase threshold* (1,024 bytes)' \
+        in texts['stm32/FLASH/Increase threshold']
+    assert 'FLASH: 12,048 bytes exceeds *Absolute limit* (12,000 bytes)' \
+        in texts['stm32/FLASH/Absolute limit']
+
+
+def test_accepted_limits_on_one_region_stay_accepted(tmp_path):
+    """Both limits on FLASH were accepted at these values: a later run with
+    the same values does not ask again (the growth no longer masks the usage)."""
+    keys = ['stm32/FLASH/Absolute limit', 'stm32/FLASH/Increase threshold']
+    used = {'stm32/FLASH/Absolute limit': 12_048, 'stm32/FLASH/Increase threshold': 2_048}
+    gh = FakeGh([_review(5, 'DISMISSED', keys, used=used)])
+    _post(tmp_path, LIMITS, gh)
+    assert not gh.requested and not gh.edited
+
+
+def test_absolute_limit_regrown_asks_again(tmp_path):
+    """Accepted at a smaller usage, the absolute limit is flagged again alone."""
+    keys = ['stm32/FLASH/Absolute limit', 'stm32/FLASH/Increase threshold']
+    used = {'stm32/FLASH/Absolute limit': 12_010, 'stm32/FLASH/Increase threshold': 2_048}
+    gh = FakeGh([_review(5, 'DISMISSED', keys, used=used)])
+    _post(tmp_path, LIMITS, gh)
+    [body] = gh.requested
+    # pylint: disable=protected-access
+    assert github_review._review_keys(body) == {'stm32/FLASH/Absolute limit': 12_048}
