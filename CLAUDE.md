@@ -190,9 +190,8 @@ sudo apt-get install gcc                    # Standard GCC
 # OR for ARM targets
 sudo apt-get install gcc-arm-none-eabi      # ARM cross-compiler
 
-# Python dependencies are in requirements.txt files
-pip install -r onboard-action/requirements.txt
-pip install -r pr-action/requirements.txt
+# Python dependencies are declared in pyproject.toml
+pip install -e .
 ```
 
 ### Test Structure
