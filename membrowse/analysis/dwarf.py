@@ -453,7 +453,11 @@ class DWARFProcessor:  # pylint: disable=too-many-instance-attributes,too-few-pu
         relevant_cu_set = set()
         start_addresses = [start for start, _, _ in cu_index]
 
-        for symbol_addr in self.symbol_addresses:
+        # CUs are returned in ascending order of the first symbol address
+        # they cover. DIE mappings are first-wins, so this order is the
+        # tie-break when several CUs describe the same symbol; iterating the
+        # address set instead would leave it to the set's internal layout.
+        for symbol_addr in self.sorted_symbol_addresses:
             pos = bisect.bisect_right(start_addresses, symbol_addr) - 1
             if pos >= 0:
                 start_addr, end_addr, cu = cu_index[pos]
