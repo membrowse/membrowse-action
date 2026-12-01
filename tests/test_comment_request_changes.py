@@ -100,9 +100,14 @@ def _field(cmd, name):
                 if arg == '-f' and cmd[i + 1].startswith(f'{name}='))
 
 
-def _review(review_id, state, keys, review_type='Bot'):
-    body = build_review_body([ReviewReason(key, key) for key in keys])
-    return {'id': review_id, 'state': state, 'body': body, 'type': review_type}
+# The usage each key has in GREW / OVER_BUDGET, as a review of them records it.
+USED = {'stm32/FLASH': 12_048, 'stm32/RAM': 5_000}
+
+
+def _review(review_id, state, keys, used=None):
+    used = {**USED, **(used or {})}
+    body = build_review_body([ReviewReason(key, key, used[key]) for key in keys])
+    return {'id': review_id, 'state': state, 'body': body}
 
 
 def _post(tmp_path, response, gh, **kwargs):
@@ -182,12 +187,28 @@ def test_dismisses_when_fixed(tmp_path):
     assert gh.dismissed == [5]
     [(review_id, body)] = gh.edited
     assert review_id == 5 and '**Resolved:**' in body
-    assert github_review._review_keys(body) == set()  # pylint: disable=protected-access
+    assert github_review._review_keys(body) == {}  # pylint: disable=protected-access
 
 
 def test_maintainer_dismissal_is_respected(tmp_path):
     """A maintainer dismissed the request for these regions: do not ask again."""
     gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH'])])
+    _post(tmp_path, GREW, gh, min_change='1KB')
+    assert not gh.requested
+
+
+def test_accepted_region_grown_further_asks_again(tmp_path):
+    """FLASH was accepted at a smaller usage and has grown past it since."""
+    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH'], used={'stm32/FLASH': 11_000})])
+    _post(tmp_path, GREW, gh, min_change='1KB')
+    [body] = gh.requested
+    # pylint: disable=protected-access
+    assert github_review._review_keys(body) == {'stm32/FLASH': 12_048}
+
+
+def test_accepted_region_at_or_below_accepted_usage(tmp_path):
+    """FLASH accepted at a larger usage than it has now: not flagged."""
+    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH'], used={'stm32/FLASH': 20_000})])
     _post(tmp_path, GREW, gh, min_change='1KB')
     assert not gh.requested
 
@@ -207,7 +228,7 @@ def test_new_request_leaves_out_accepted_regions(tmp_path):
     _post(tmp_path, both, gh, min_change='1KB')
     [body] = gh.requested
     # pylint: disable=protected-access
-    assert github_review._review_keys(body) == {'stm32/RAM'}
+    assert github_review._review_keys(body) == {'stm32/RAM': 5_000}
     assert 'FLASH' not in body.split('-->', 2)[2]
 
 
@@ -232,10 +253,28 @@ def test_resolved_then_regressed_asks_again(tmp_path):
 
 
 def test_ignores_other_reviews(tmp_path):
-    """Reviews by people, even quoting the marker, are not the action's."""
-    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH'], review_type='User')])
+    """Reviews without the marker are not the action's."""
+    gh = FakeGh([{'id': 5, 'state': 'CHANGES_REQUESTED', 'body': 'Please shrink FLASH'}])
     _post(tmp_path, SHRANK, gh, min_change='1KB')
     assert not gh.dismissed and not gh.edited
+
+
+def test_finds_reviews_posted_with_a_personal_token(tmp_path):
+    """The author type is not checked: a review a PAT posted is still found."""
+    review = {**_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH']), 'type': 'User'}
+    gh = FakeGh([review])
+    _post(tmp_path, SHRANK, gh, min_change='1KB')
+    assert gh.dismissed == [5]
+
+
+def test_one_active_review_is_kept(tmp_path):
+    """Several active reviews: the newest is updated, the older dismissed."""
+    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/FLASH']),
+                 _review(6, 'CHANGES_REQUESTED', ['stm32/FLASH'])])
+    _post(tmp_path, GREW, gh, min_change='1KB')
+    assert gh.dismissed == [5] and not gh.requested
+    assert [review_id for review_id, _ in gh.edited] == [5, 6]
+    assert 'Superseded' in gh.edited[0][1]
 
 
 def test_stale_commit_is_skipped(tmp_path):
@@ -258,7 +297,7 @@ def test_keys_cannot_end_the_html_comment():
     """A '-->' in a target name stays inside the keys marker."""
     body = build_review_body([ReviewReason('evil-->/FLASH', 'x')])
     # pylint: disable=protected-access
-    assert github_review._review_keys(body) == {'evil-->/FLASH'}
+    assert github_review._review_keys(body) == {'evil-->/FLASH': 0}
 
 
 def test_cli_flags(tmp_path):
@@ -269,6 +308,18 @@ def test_cli_flags(tmp_path):
             '--request-changes', '--commit-sha', HEAD]
     with mock.patch.object(sys, 'argv', argv), \
             mock.patch.object(github_comment, 'post_summary_comment') as post:
+        github_comment.main()
+    assert post.call_args.kwargs['request_changes'] is True
+    assert post.call_args.kwargs['commit_sha'] == HEAD
+
+
+def test_cli_file_mode_passes_commit_sha(tmp_path):
+    """In file mode --commit-sha reaches post_combined_pr_comment too."""
+    path = tmp_path / 'results.json'
+    path.write_text(json.dumps({'pr_number': 42}), encoding='utf-8')
+    argv = ['github_comment', str(path), '--request-changes', '--commit-sha', HEAD]
+    with mock.patch.object(sys, 'argv', argv), \
+            mock.patch.object(github_comment, 'post_combined_pr_comment') as post:
         github_comment.main()
     assert post.call_args.kwargs['request_changes'] is True
     assert post.call_args.kwargs['commit_sha'] == HEAD

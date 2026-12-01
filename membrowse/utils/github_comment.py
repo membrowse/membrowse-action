@@ -162,6 +162,7 @@ def review_reasons(
                 f"**{name}** {alert['region']}: {alert['usage']:,} bytes exceeds budget "
                 f"*{alert['budget_name']}* ({alert['limit']:,} bytes) by "
                 f"{alert['exceeded']:,} bytes",
+                alert['usage'],
             ))
         if threshold is None:
             continue
@@ -172,6 +173,7 @@ def review_reasons(
                     f"**{name}** {region.get('name', 'Unknown')} grew by "
                     f"{region['delta_str']} bytes ({region['delta_pct_str']}), "
                     f"at least the {threshold} threshold",
+                    region.get('used_size', 0),
                 ))
     return reasons
 
@@ -222,6 +224,7 @@ def post_combined_pr_comment(  # pylint: disable=too-many-arguments,too-many-pos
     skip_unchanged: bool = False,
     min_change: Union[ChangeThreshold, str, None] = None,
     request_changes: bool = False,
+    commit_sha: Optional[str] = None,
 ) -> None:
     """
     Post a single PR comment with combined memory analysis results from multiple targets.
@@ -240,6 +243,8 @@ def post_combined_pr_comment(  # pylint: disable=too-many-arguments,too-many-pos
         request_changes: Also request changes on the PR (a review) while a
             budget alert fires or, with min_change, a region grows by at least
             it, and dismiss that request once neither holds.
+        commit_sha: The commit the results are for; with request_changes,
+            the review is left alone when the PR's head has moved past it.
     """
     threshold = _resolve_threshold(skip_unchanged, min_change)
     if not is_gh_cli_available():
@@ -275,7 +280,7 @@ def post_combined_pr_comment(  # pylint: disable=too-many-arguments,too-many-pos
         handle_comment_error(e, "PR comment")
 
     if request_changes:
-        _update_review(context, pr_number, min_change)
+        _update_review(context, pr_number, min_change, commit_sha)
 
 
 def post_pr_comment_from_body(body: str, pr_number: str, footer: bool = True) -> None:
@@ -577,7 +582,7 @@ def main():
     parser.add_argument(
         '--commit-sha',
         dest='commit_sha',
-        help='Commit the summary is for; with --request-changes, the review is left '
+        help='Commit the summary or results are for; with --request-changes, the review is left '
              'alone when the PR has a newer head'
     )
     args = parser.parse_args()
@@ -655,7 +660,7 @@ def _handle_file_mode(parser, args):
         post_combined_pr_comment(
             results, template_path=args.template_path, footer=args.footer,
             skip_unchanged=args.skip_unchanged, min_change=args.min_change,
-            request_changes=args.request_changes,
+            request_changes=args.request_changes, commit_sha=args.commit_sha,
         )
     except (FileNotFoundError, Jinja2TemplateError) as e:
         logger.error("Failed to generate comment: %s", e)

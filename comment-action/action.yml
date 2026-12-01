@@ -35,7 +35,7 @@ inputs:
     required: false
     default: ''
   request_changes:
-    description: 'Also submit a "Request changes" review on the PR while a budget alert fires or, when min_change is set, a memory region grows by at least min_change. CI is not failed. The review is updated on later pushes and dismissed by the action once memory is back within the limits; a maintainer who accepts the increase dismisses it, and the same regions are not flagged again. Needs "pull-requests: write"; for PRs from forks, run this action from a workflow_run workflow (true/false).'
+    description: 'Also submit a "Request changes" review on the PR while a budget alert fires or, when min_change is set, a memory region grows by at least min_change. CI is not failed. The review is updated on later pushes and dismissed by the action once memory is back within the limits; a maintainer who accepts the increase dismisses it, and those regions are not flagged again unless they grow further. Needs "pull-requests: write"; for PRs from forks, run this action from a workflow_run workflow (true/false).'
     required: false
     default: 'false'
   verbose:

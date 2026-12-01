@@ -12,13 +12,16 @@ One MemBrowse review is kept per PR, found by a marker in its body:
 - over a limit and no review is active: a new one is submitted;
 - back within the limits: the active review is dismissed by the action.
 
-Regions named in a review a maintainer dismissed are accepted: they are left
-out of every later review, and a review left with nothing else to ask about
-is dismissed by the action too.
+A region named in a review a maintainer dismissed is accepted at the usage it
+had then: it is left out of later reviews until it grows past that usage, and
+a review left with nothing else to ask about is dismissed by the action too.
 
-The review body also records which target/region pairs it named, so the
-action can tell a maintainer's dismissal (keys kept) from its own (keys
+The review body records which target/region pairs it named, with their usage,
+so the action can tell a maintainer's dismissal (keys kept) from its own (keys
 cleared before dismissing).
+
+Reviews are found by the marker alone, not by author type, so the action also
+works with a personal access token in ``GH_TOKEN``.
 """
 
 import json
@@ -38,6 +41,8 @@ _SHA_RE = re.compile(r'[0-9a-fA-F]{7,40}')
 RESOLVED_MESSAGE = "Memory is back within the configured limits."
 ACCEPTED_MESSAGE = ("The remaining memory increases were already accepted by a maintainer; "
                     "nothing left to review.")
+SUPERSEDED_MESSAGE = "Superseded by a newer MemBrowse review."
+
 
 _PERMISSION_HINT = (
     "Requesting changes needs 'permissions: pull-requests: write' on the job. "
@@ -48,9 +53,12 @@ _PERMISSION_HINT = (
 
 class ReviewReason(NamedTuple):
     """One reason to request changes: ``key`` names the target and region
-    (to recognise a dismissed review), ``text`` is the line shown to people."""
+    (to recognise a dismissed review), ``text`` is the line shown to people,
+    ``used`` is the region's usage in bytes (an accepted region is flagged
+    again only once it grows past the usage it was accepted at)."""
     key: str
     text: str
+    used: int = 0
 
 
 class _Review(NamedTuple):
@@ -66,27 +74,31 @@ def _gh(args: list[str], timeout: int = GH_COMMENT_TIMEOUT) -> str:
     return result.stdout.decode('utf-8')
 
 
-def _review_keys(body: str) -> set[str]:
+def _review_keys(body: str) -> dict[str, int]:
+    """The target/region keys a review named, with the usage it saw."""
     match = _KEYS_RE.search(body or '')
     if not match:
-        return set()
+        return {}
     try:
-        return set(json.loads(match.group(1)))
-    except (json.JSONDecodeError, TypeError):
-        return set()
+        keys = json.loads(match.group(1))
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(keys, dict):
+        return {}
+    return {str(key): used for key, used in keys.items() if isinstance(used, int)}
 
 
-def _keys_marker(keys) -> str:
+def _keys_marker(usage: dict[str, int]) -> str:
     # '>' is escaped so a target or region name cannot end the HTML comment.
-    encoded = json.dumps(sorted(keys)).replace('>', '\\u003e')
+    encoded = json.dumps(dict(sorted(usage.items()))).replace('>', '\\u003e')
     return f"<!-- membrowse-review-keys: {encoded} -->"
 
 
 def _list_reviews(pr_number: str) -> list[_Review]:
-    """The MemBrowse reviews on a PR (submitted by a bot, with the marker)."""
+    """The MemBrowse reviews on a PR, found by the marker in their body."""
     output = _gh(
         ['--paginate', f'repos/{{owner}}/{{repo}}/pulls/{pr_number}/reviews?per_page=100',
-         '--jq', '.[] | {id, state, body, type: .user.type}'],
+         '--jq', '.[] | {id, state, body}'],
         timeout=GH_LIST_COMMENTS_TIMEOUT,
     )
     reviews = []
@@ -95,7 +107,7 @@ def _list_reviews(pr_number: str) -> list[_Review]:
             review = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if review.get('type') == 'Bot' and REVIEW_MARKER in (review.get('body') or ''):
+        if REVIEW_MARKER in (review.get('body') or ''):
             reviews.append(_Review(review['id'], review.get('state', ''), review['body']))
     return reviews
 
@@ -108,7 +120,7 @@ def build_review_body(reasons: list[ReviewReason], dashboard_url: Optional[str] 
     """The text of a MemBrowse change request."""
     lines = [
         REVIEW_MARKER,
-        _keys_marker({reason.key for reason in reasons}),
+        _keys_marker({reason.key: reason.used for reason in reasons}),
         "**MemBrowse:** this pull request takes memory past the limits set for this "
         "repository:",
         "",
@@ -120,7 +132,7 @@ def build_review_body(reasons: list[ReviewReason], dashboard_url: Optional[str] 
         details += f" or [explore what changed]({dashboard_url})"
     lines.append(
         f"{details}. If the increase is intended, a maintainer can dismiss this review; "
-        "MemBrowse will not ask again for the same regions."
+        "MemBrowse will not ask again unless these regions grow further."
     )
     return '\n'.join(lines) + '\n'
 
@@ -128,7 +140,24 @@ def build_review_body(reasons: list[ReviewReason], dashboard_url: Optional[str] 
 def _resolved_body(body: str, message: str = RESOLVED_MESSAGE) -> str:
     """A review body with its keys cleared, so that the action's own dismissal
     is not mistaken for a maintainer accepting the increase."""
-    return _KEYS_RE.sub(_keys_marker(()), body) + f"\n**Resolved:** {message}\n"
+    return _KEYS_RE.sub(lambda _: _keys_marker({}), body) + f"\n**Resolved:** {message}\n"
+
+
+def _not_accepted(reasons: list[ReviewReason], reviews: list[_Review]) -> list[ReviewReason]:
+    """The reasons a maintainer has not accepted yet. A region named in a
+    request a maintainer dismissed is left out until it grows past the usage
+    it was accepted at, so one accepted increase never keeps a review open."""
+    accepted: dict[str, int] = {}
+    for review in reviews:
+        if review.state == 'DISMISSED':
+            for key, used in _review_keys(review.body).items():
+                accepted[key] = max(accepted.get(key, used), used)
+    pending = [reason for reason in reasons
+               if reason.key not in accepted or reason.used > accepted[reason.key]]
+    if len(pending) < len(reasons):
+        logger.info("A maintainer already accepted %s; not flagging again",
+                    ', '.join(sorted({r.key for r in reasons} - {r.key for r in pending})))
+    return pending
 
 
 def sync_review(
@@ -169,30 +198,25 @@ def sync_review(
     active = [review for review in reviews if review.state == 'CHANGES_REQUESTED']
     base = f'repos/{{owner}}/{{repo}}/pulls/{pr_num}/reviews'
 
-    # Regions a maintainer accepted by dismissing a request that named them
-    # are left out, so one accepted increase never keeps a review open.
-    accepted = set().union(*(_review_keys(review.body) for review in reviews
-                             if review.state == 'DISMISSED'))
-    pending = [reason for reason in reasons if reason.key not in accepted]
-    if len(pending) < len(reasons):
-        logger.info("A maintainer already accepted %s; not flagging again",
-                    ', '.join(sorted({r.key for r in reasons} & accepted)))
+    pending = _not_accepted(reasons, reviews)
 
     if not pending:
         message = RESOLVED_MESSAGE if not reasons else ACCEPTED_MESSAGE
         for review in active:
             logger.info("Nothing left to review; dismissing MemBrowse review %d",
                         review.review_id)
-            _gh(['--method', 'PUT', f'{base}/{review.review_id}',
-                 '-f', f'body={_resolved_body(review.body, message)}'])
-            _gh(['--method', 'PUT', f'{base}/{review.review_id}/dismissals',
-                 '-f', f'message={message}', '-f', 'event=DISMISS'])
+            _dismiss(base, review, message)
         return
 
     body = build_review_body(pending, dashboard_url)
     if active:
-        logger.info("Updating MemBrowse change request %d", active[-1].review_id)
-        _gh(['--method', 'PUT', f'{base}/{active[-1].review_id}', '-f', f'body={body}'])
+        # Keep one open review: update the newest, dismiss any older ones.
+        *older, newest = active
+        for review in older:
+            logger.info("Dismissing older MemBrowse review %d", review.review_id)
+            _dismiss(base, review, SUPERSEDED_MESSAGE)
+        logger.info("Updating MemBrowse change request %d", newest.review_id)
+        _gh(['--method', 'PUT', f'{base}/{newest.review_id}', '-f', f'body={body}'])
         return
 
     logger.info("Requesting changes on PR #%s: %s", pr_num,
@@ -201,6 +225,15 @@ def sync_review(
     if commit_sha:
         args += ['-f', f'commit_id={commit_sha}']
     _gh(args)
+
+
+def _dismiss(base: str, review: _Review, message: str) -> None:
+    """Clear a review's keys, then dismiss it as the action."""
+    _gh(['--method', 'PUT', f'{base}/{review.review_id}',
+         '-f', f'body={_resolved_body(review.body, message)}'])
+    _gh(['--method', 'PUT', f'{base}/{review.review_id}/dismissals',
+         '-f', f'message={message}', '-f', 'event=DISMISS'])
+
 
 def handle_review_error(error: Exception) -> None:
     """Log a failed review call as a warning; the comment is unaffected."""
