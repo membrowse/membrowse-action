@@ -1,5 +1,5 @@
 {% if has_alerts %}
-> :warning: **Budget alerts detected** - see details below
+> :warning: **Memory limits exceeded** - see details below
 
 {% endif %}
 {% for target in targets %}
@@ -13,14 +13,14 @@
 {% endfor %}
 {% if target.has_alerts %}
 
-**Budget Alerts:**
+**Limits exceeded:**
 {% set ns = namespace(current_budget='') %}
 {% for alert in target.alerts %}
 {% if ns.current_budget != alert.budget_name %}
 {% set ns.current_budget = alert.budget_name %}
   - **{{ alert.budget_name }}**:
 {% endif %}
-    - {{ alert.region }}: {{ "{:,}".format(alert.usage) }} B (exceeded by {{ "{:,}".format(alert.exceeded) }} B)
+    - {{ alert.region }}: {% if alert.is_growth %}+{{ "{:,}".format(alert.usage) }} B growth{% else %}{{ "{:,}".format(alert.usage) }} B{% endif %} (limit {{ "{:,}".format(alert.limit) }} B, exceeded by {{ "{:,}".format(alert.exceeded) }} B)
 {% endfor %}
 
 {% endif %}

@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 from typing import Dict, Any
 
+import requests
 from jinja2 import TemplateError as Jinja2TemplateError
 
 from ..api.client import MemBrowseClient
@@ -16,6 +17,23 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_API_URL = 'https://api.membrowse.com'
 DEFAULT_TEMPLATE = Path(__file__).parent.parent / 'utils' / 'templates' / 'default_comment.j2'
+
+# Exit code when MemBrowse has no report for the commit (e.g. its build was
+# skipped), so that callers can tell it from a failure.
+EXIT_NO_REPORT = 2
+
+
+def _is_no_report(error: requests.exceptions.HTTPError) -> bool:
+    """Whether an API error says the commit has no report (HTTP 404 with the
+    API's "No reports found" message, not a wrong URL or a missing project)."""
+    response = error.response
+    if response is None or response.status_code != 404:
+        return False
+    try:
+        message = response.json().get('error', '')
+    except (ValueError, AttributeError):
+        return False
+    return 'no reports found' in str(message).lower()
 
 
 def add_summary_parser(subparsers) -> argparse.ArgumentParser:
@@ -95,7 +113,8 @@ def run_summary(args) -> int:
     Run summary subcommand.
 
     Returns:
-        Exit code (0 for success, 1 for error)
+        Exit code: 0 for success, EXIT_NO_REPORT (2) when MemBrowse has no
+        report for the commit, 1 for any other error
     """
     try:
         response = _fetch_summary(
@@ -119,6 +138,12 @@ def run_summary(args) -> int:
         return 1
     except RuntimeError as e:
         logger.error("%s", e)
+        return 1
+    except requests.exceptions.HTTPError as e:
+        if _is_no_report(e):
+            logger.warning("MemBrowse has no report for commit %s", args.commit_sha)
+            return EXIT_NO_REPORT
+        logger.error("Summary command failed: %s", e)
         return 1
     except Exception as e:  # pylint: disable=broad-exception-caught
         logger.error("Summary command failed: %s", e)

@@ -35,7 +35,7 @@ inputs:
     required: false
     default: ''
   request_changes:
-    description: 'Also submit a "Request changes" review on the PR while a budget alert fires or, when min_change is set, a memory region grows by at least min_change. CI is not failed. The review is updated on later pushes and dismissed by the action once memory is back within the limits; a maintainer who accepts the increase dismisses it, and those regions are not flagged again unless they grow further. Needs "pull-requests: write"; for PRs from forks, run this action from a workflow_run workflow (true/false).'
+    description: 'Also submit a "Request changes" review on the PR while a budget alert fires or, when min_change is set, a memory region grows by at least min_change. CI is not failed. The review is updated on later pushes and dismissed by the action once memory is back within the limits; a maintainer who accepts the increase dismisses it, and those regions are not flagged again unless they grow further. A PR whose commit has no MemBrowse report because its build was skipped (no source files changed) has nothing over a limit, so the review is dismissed then too, unless the report workflow failed. Needs "pull-requests: write"; for PRs from forks, run this action from a workflow_run workflow (true/false).'
     required: false
     default: 'false'
   verbose:
@@ -126,7 +126,12 @@ runs:
         INPUT_MIN_CHANGE: ${{ inputs.min_change }}
         INPUT_REQUEST_CHANGES: ${{ inputs.request_changes }}
         EVENT_PR_NUMBER: ${{ github.event.pull_request.number }}
+        EVENT_WORKFLOW_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
       run: |
+        # gh finds the repository from the local git checkout; a job without
+        # a checkout (e.g. a workflow_run comment job) needs it named.
+        export GH_REPO="${GH_REPO:-$GITHUB_REPOSITORY}"
+
         # Global args (before subcommand)
         GLOBAL_ARGS=()
         case "$INPUT_VERBOSE" in
@@ -175,7 +180,29 @@ runs:
           if [ -n "$INPUT_API_URL" ]; then
             SUMMARY_ARGS+=(--api-url "$INPUT_API_URL")
           fi
-          "${{ steps.detect-python.outputs.python }}" -m membrowse "${GLOBAL_ARGS[@]}" summary "${SUMMARY_ARGS[@]}" > /tmp/membrowse-summary.json
+          status=0
+          "${{ steps.detect-python.outputs.python }}" -m membrowse "${GLOBAL_ARGS[@]}" summary "${SUMMARY_ARGS[@]}" > /tmp/membrowse-summary.json || status=$?
+
+          # Exit code 2: MemBrowse has no report for the commit, because the
+          # report workflow skipped its build (e.g. no source files changed).
+          # No comment is posted; with request_changes, an open MemBrowse
+          # change request is dismissed, unless the report workflow failed
+          # (then the missing report says nothing about the limits).
+          if [ "$status" -eq 2 ]; then
+            if [ "$EVENT_WORKFLOW_RUN_CONCLUSION" = "failure" ]; then
+              echo "::notice::No MemBrowse report for $INPUT_COMMIT and the report workflow failed; nothing to post"
+              exit 0
+            fi
+            echo "::notice::No MemBrowse report for $INPUT_COMMIT (build skipped); no comment posted"
+            NO_REPORT_ARGS=(--no-report --commit-sha "$INPUT_COMMIT" "${COMMON_ARGS[@]}")
+            if [ -n "$PR_NUMBER" ]; then
+              NO_REPORT_ARGS+=(--pr-number "$PR_NUMBER")
+            fi
+            "${{ steps.detect-python.outputs.python }}" -m membrowse.utils.github_comment "${NO_REPORT_ARGS[@]}"
+            exit 0
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
 
           # Post comment: extracts pr_number from JSON if not provided,
           # renders template, and posts in one step
