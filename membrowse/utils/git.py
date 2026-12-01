@@ -6,7 +6,7 @@ import subprocess
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, Dict, Any, List
 from urllib.parse import urlparse
 
@@ -493,7 +493,7 @@ def _get_commit_details(commit_sha: str) -> tuple:
     """Get commit message, timestamp, author name and email."""
     defaults = (
         'Unknown commit message',
-        datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ'),
+        datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
         'Unknown',
         'unknown@example.com'
     )
@@ -806,7 +806,7 @@ def get_commit_metadata(commit_sha: str) -> Dict[str, Any]:
         'commit_sha': commit_sha,
         'parent_sha': None,
         'commit_message': 'Unknown commit message',
-        'commit_timestamp': datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'commit_timestamp': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
         'author_name': 'Unknown',
         'author_email': 'unknown@example.com',
         'tags': [],
