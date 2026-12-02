@@ -31,6 +31,11 @@ logger = logging.getLogger(__name__)
 # Default MemBrowse API base URL (automatically appends /upload)
 DEFAULT_API_URL = 'https://api.membrowse.com'
 
+# Exit code when the upload succeeded but a budget or limit is exceeded (without
+# --dont-fail-on-alerts), so that callers can tell it from an error (1); 2 is
+# argparse's code for bad arguments.
+EXIT_ALERTS = 3
+
 
 def print_upload_response(response_data: dict) -> str:
     """
@@ -490,7 +495,8 @@ examples:
     alert_group.add_argument(
         '--dont-fail-on-alerts',
         action='store_true',
-        help='Continue even if budget alerts are detected (default: fail on alerts)'
+        help=f'Exit 0 even if a budget or limit is exceeded '
+             f'(default: exit {EXIT_ALERTS} on alerts)'
     )
 
     # Output options
@@ -1062,10 +1068,10 @@ def _handle_upload_and_alerts(
         report: The generated memory report
         args: Parsed command-line arguments
         commit_info: Git commit metadata
-        verbose: Verbose logging flag
 
     Returns:
-        Exit code (0 for success, 1 for error)
+        Exit code: 0 for success, EXIT_ALERTS when a budget or limit is
+        exceeded (unless --dont-fail-on-alerts), 1 when the upload failed
     """
     try:
         response_data, comparison_url = upload_report(
@@ -1077,35 +1083,28 @@ def _handle_upload_and_alerts(
             identical=getattr(args, 'identical', False),
             is_github_mode=getattr(args, 'github', False),
         )
-
-        # Check for budget alerts first to determine exit code
-        exit_code = 0
-        if not getattr(args, 'dont_fail_on_alerts', False):
-            try:
-                _check_budget_alerts(response_data, commit_info)
-            except RuntimeError:
-                # Budget alerts detected - should fail CI
-                exit_code = 1
-
-        # Output raw API response to stdout if requested (for piping to PR comment script)
-        if getattr(args, 'output_raw_response', False):
-            output_data = {
-                'comparison_url': comparison_url or '',
-                'api_response': response_data or {},
-                'target_name': getattr(args, 'target_name', ''),
-                'pr_number': commit_info.get('pr_number', '')
-            }
-            print(json.dumps(output_data, indent=2))
-            return exit_code
-
-        # If we reach here and have alerts, re-raise to fail
-        if exit_code != 0:
-            raise RuntimeError("Budget alerts detected")
-
-        return 0
     except (ValueError, RuntimeError) as e:
         logger.error("Failed to upload report: %s", e)
         return 1
+
+    exit_code = 0
+    if not getattr(args, 'dont_fail_on_alerts', False):
+        try:
+            _check_budget_alerts(response_data, commit_info)
+        except RuntimeError:
+            exit_code = EXIT_ALERTS
+
+    # Output raw API response to stdout if requested (for piping to PR comment script)
+    if getattr(args, 'output_raw_response', False):
+        output_data = {
+            'comparison_url': comparison_url or '',
+            'api_response': response_data or {},
+            'target_name': getattr(args, 'target_name', ''),
+            'pr_number': commit_info.get('pr_number', '')
+        }
+        print(json.dumps(output_data, indent=2))
+
+    return exit_code
 
 
 def _validate_partition_input(
@@ -1196,7 +1195,8 @@ def run_report(args: argparse.Namespace) -> int:
         args: Parsed command-line arguments
 
     Returns:
-        Exit code (0 for success, 1 for error)
+        Exit code: 0 for success, EXIT_ALERTS when a budget or limit is
+        exceeded, 1 for any error
     """
     error = _validate_args(args)
     if error:

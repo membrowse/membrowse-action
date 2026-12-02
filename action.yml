@@ -20,7 +20,16 @@ inputs:
     required: false
     default: 'https://api.membrowse.com'
   dont_fail_on_alerts:
-    description: 'Continue even if budget alerts are detected (default: fail on alerts)'
+    description: 'Continue even if a budget or limit is exceeded (default: fail on alerts)'
+    required: false
+    default: 'false'
+  fail_on_error:
+    description: |
+      Fail the job when no report could be uploaded: an upload or API error
+      (wrong key or URL, network, server error), a missing ELF, or a linker
+      script that cannot be parsed. Default false: the step passes and
+      shows a warning on the run, so a MemBrowse problem never blocks CI.
+      Budget and limit alerts are governed by dont_fail_on_alerts instead.
     required: false
     default: 'false'
   linker_vars:
@@ -205,6 +214,7 @@ runs:
         INPUT_API_KEY: ${{ inputs.api_key }}
         INPUT_API_URL: ${{ inputs.api_url }}
         INPUT_DONT_FAIL_ON_ALERTS: ${{ inputs.dont_fail_on_alerts }}
+        INPUT_FAIL_ON_ERROR: ${{ inputs.fail_on_error }}
         INPUT_IDENTICAL: ${{ inputs.identical }}
         INPUT_BASE_SHA: ${{ inputs.base_sha }}
         INPUT_LINKER_VARS: ${{ inputs.linker_vars }}
@@ -342,8 +352,8 @@ runs:
         fi
 
         # Run report command and save output to file. Capture exit status so
-        # we can still surface the report path for budget-alert failures (exit 1
-        # with a valid raw response written) while propagating the failure.
+        # we can still surface the report path for budget-alert failures (a
+        # valid raw response is written) while propagating the failure.
         REPORT_PATH="${RUNNER_TEMP}/membrowse_${INPUT_TARGET_NAME}.json"
         status=0
         "${{ steps.detect-python.outputs.python }}" -m membrowse "${GLOBAL_ARGS[@]}" report "${ARGS[@]}" --output-raw-response > "$REPORT_PATH" || status=$?
@@ -352,7 +362,20 @@ runs:
           echo "report_path=$REPORT_PATH" >> "$GITHUB_OUTPUT"
         fi
 
-        exit "$status"
+        # 0: uploaded; 3: a budget or limit is exceeded (only without
+        # dont_fail_on_alerts): fail; anything else is an error: a warning,
+        # or a failure with fail_on_error.
+        case "$status" in
+          0|3)
+            exit "$status"
+            ;;
+        esac
+        case "${INPUT_FAIL_ON_ERROR,,}" in
+          true|1|yes|on)
+            exit "$status"
+            ;;
+        esac
+        echo "::warning title=MemBrowse::No memory report was uploaded for $INPUT_TARGET_NAME (see the error in the step log). CI is not failed; set fail_on_error: true to fail the job instead."
 
 branding:
   icon: 'bar-chart-2'

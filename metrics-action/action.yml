@@ -39,6 +39,14 @@ inputs:
     description: 'MemBrowse API base URL'
     required: false
     default: 'https://api.membrowse.com'
+  fail_on_error:
+    description: |
+      Fail the job when the metrics could not be uploaded (an upload or API
+      error, or a metrics file that cannot be read). Default false: the step
+      passes and shows a warning on the run, so a MemBrowse problem never
+      blocks CI.
+    required: false
+    default: 'false'
   verbose:
     description: 'Set logging level: DEBUG, INFO, or WARNING (default: WARNING)'
     required: false
@@ -122,6 +130,7 @@ runs:
         INPUT_COMMIT: ${{ inputs.commit }}
         INPUT_API_URL: ${{ inputs.api_url }}
         INPUT_VERBOSE: ${{ inputs.verbose }}
+        INPUT_FAIL_ON_ERROR: ${{ inputs.fail_on_error }}
       run: |
         # Global args (before subcommand)
         GLOBAL_ARGS=()
@@ -167,7 +176,16 @@ runs:
         fi
 
         # "--" so a metric line that starts with a dash is not read as a flag
-        "${{ steps.detect-python.outputs.python }}" -m membrowse "${GLOBAL_ARGS[@]}" metrics "${ARGS[@]}" -- "${METRIC_ARGS[@]}"
+        status=0
+        "${{ steps.detect-python.outputs.python }}" -m membrowse "${GLOBAL_ARGS[@]}" metrics "${ARGS[@]}" -- "${METRIC_ARGS[@]}" || status=$?
+        if [ "$status" -ne 0 ]; then
+          case "${INPUT_FAIL_ON_ERROR,,}" in
+            true|1|yes|on)
+              exit "$status"
+              ;;
+          esac
+          echo "::warning title=MemBrowse::Metrics were not uploaded for $INPUT_TARGET_NAME (see the error in the step log). CI is not failed; set fail_on_error: true to fail the job instead."
+        fi
 
 branding:
   icon: 'activity'

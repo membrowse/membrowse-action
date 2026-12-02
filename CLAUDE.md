@@ -69,6 +69,8 @@ membrowse report firmware.elf "linker.ld" --upload --github \
     --api-url "https://membrowse.com"
 ```
 
+**Exit codes:** 0 on success, 3 when the upload succeeded but a budget or limit is exceeded (not with `--dont-fail-on-alerts`), 1 on any error (upload or API failure, missing ELF, unparsable linker script); 2 is argparse's bad-arguments code. The report action fails the job on 3 and, unless `fail_on_error: true`, turns any other failure into a `::warning::` and passes, so a MemBrowse problem never blocks a customer's CI (the metrics action does the same). The onboard and comment actions fail on errors.
+
 **Modes:**
 - **Local mode (default)**: Generates human-readable report to stdout (use `--json` for JSON output)
 - **Upload mode**: Uploads report to MemBrowse platform (requires `--upload` flag), auto-detects Git metadata from local git

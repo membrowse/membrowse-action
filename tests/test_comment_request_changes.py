@@ -202,7 +202,8 @@ def test_maintainer_dismissal_is_respected(tmp_path):
 
 def test_accepted_region_grown_further_asks_again(tmp_path):
     """FLASH was accepted at a smaller usage and has grown past it since."""
-    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH/min_change'], used={'stm32/FLASH/min_change': 11_000})])
+    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH/min_change'],
+                         used={'stm32/FLASH/min_change': 11_000})])
     _post(tmp_path, GREW, gh, min_change='1KB')
     [body] = gh.requested
     # pylint: disable=protected-access
@@ -211,7 +212,8 @@ def test_accepted_region_grown_further_asks_again(tmp_path):
 
 def test_accepted_region_at_or_below_accepted_usage(tmp_path):
     """FLASH accepted at a larger usage than it has now: not flagged."""
-    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH/min_change'], used={'stm32/FLASH/min_change': 20_000})])
+    gh = FakeGh([_review(5, 'DISMISSED', ['stm32/FLASH/min_change'],
+                         used={'stm32/FLASH/min_change': 20_000})])
     _post(tmp_path, GREW, gh, min_change='1KB')
     assert not gh.requested
 
