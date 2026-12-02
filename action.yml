@@ -51,11 +51,12 @@ inputs:
   base_sha:
     description: |
       Commit to compare this report against (its parent in the report
-      chain). Empty (default) detects it from the event: the PR's
-      pull_request.base.sha, a push's 'before'. For a pull_request build of
-      GitHub's test merge commit, pass the merge commit's first parent (the
-      base branch tip the binary contains) so base branch commits merged
-      after the PR was opened are not reported as the PR's change.
+      chain). Empty (default) detects it: for a pull_request job that built
+      GitHub's test merge commit (the default checkout), the merge commit's
+      first parent, i.e. the base branch tip the binary contains, so base
+      branch commits merged after the PR was opened are not reported as the
+      PR's change; for a job that built the PR head itself, the PR's
+      pull_request.base.sha; for a push, the event's 'before'.
     required: false
     default: ''
   identical:

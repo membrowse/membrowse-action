@@ -724,6 +724,15 @@ def detect_github_metadata() -> Dict[str, Any]:
     if event_name in ('pull_request', 'push', 'workflow_run') \
             and _is_full_sha1(event.base_sha) and event.base_sha != _ZERO_SHA:
         metadata['base_commit_hash'] = event.base_sha
+    if event_name == 'pull_request':
+        # pr.base.sha is not updated when the base branch moves (it stays the
+        # tip from when the PR was opened or last retargeted), while the test
+        # merge commit GitHub builds contains the current tip. When the job
+        # built that merge commit, compare against its first parent, so base
+        # branch commits merged in since are not reported as the PR's change.
+        merge_base = _pr_merge_commit_base(os.environ.get('GITHUB_SHA', ''), event.head_sha)
+        if merge_base:
+            metadata['base_commit_hash'] = merge_base
     elif event_name == 'workflow_run' and commit_sha:
         # No PR in the payload (always so for fork PRs and for push-triggered
         # runs): the base is the reported commit's own parent. HEAD~1 is the
@@ -764,6 +773,26 @@ def _is_first_run_attempt() -> bool:
     push is an ordinary upload, which the core holds in place.
     """
     return os.environ.get('GITHUB_RUN_ATTEMPT', '1').strip() in ('', '1')
+
+
+def _pr_merge_commit_base(merge_sha: str, head_sha: str) -> Optional[str]:
+    """The base branch tip a pull_request job built against, or None.
+
+    GITHUB_SHA of a pull_request event is GitHub's test merge commit: first
+    parent the base branch tip, second parent the PR head. Only when the job
+    checked it out (HEAD is GITHUB_SHA) and its second parent is the PR head
+    is its first parent returned; a job that built the PR head itself, or
+    whose workspace root is not the repository, keeps pull_request.base.sha.
+    """
+    if not (_is_full_sha1(merge_sha) and _is_full_sha1(head_sha)):
+        return None
+    if (run_git_command(['rev-parse', 'HEAD']) or '').lower() != merge_sha.lower():
+        return None
+    parents = (run_git_command(['rev-list', '--parents', '-n', '1', merge_sha]) or '').split()
+    if len(parents) == 3 and parents[2].lower() == head_sha.lower() \
+            and _is_full_sha1(parents[1]):
+        return parents[1].lower()
+    return None
 
 
 def _first_parent(commit_sha: str, ancestry: Optional[List[str]]) -> Optional[str]:
