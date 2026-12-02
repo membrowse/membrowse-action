@@ -21,7 +21,7 @@ The module is split into focused classes with clear responsibilities:
 import os
 import re
 import logging
-from typing import Dict, List, Any, Optional, Set, Sequence
+from typing import Dict, List, Any, Optional, Set, Sequence, Tuple
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,6 +34,23 @@ from .base import LinkerFormatDetector
 
 # Configure logging
 logger = logging.getLogger(__name__)
+
+
+# Stands in for a comma inside parentheses while MEMORY entries are split.
+_NESTED_COMMA = '\x1f'
+
+
+def _mask_nested_commas(text: str) -> str:
+    """``text`` with every comma inside parentheses replaced by _NESTED_COMMA."""
+    depth = 0
+    out = []
+    for char in text:
+        if char == '(':
+            depth += 1
+        elif char == ')':
+            depth = max(depth - 1, 0)
+        out.append(_NESTED_COMMA if char == ',' and depth > 0 else char)
+    return ''.join(out)
 
 
 @dataclass
@@ -563,6 +580,10 @@ class ExpressionEvaluator:
             self._replace_sizeof,
             expr)
 
+        # Handle MIN() and MAX() (e.g. Zephyr's ESP32 default.ld:
+        # procpu_dram1_org = MIN(APPCPU_DRAM_ORG + APPCPU_SRAM_SIZE, SRAM1_DRAM_END))
+        expr = self._replace_min_max(expr)
+
         # Handle parenthesized expressions
         expr = self._resolve_parenthesized_expressions(expr)
 
@@ -855,6 +876,48 @@ class ExpressionEvaluator:
 
         return expr
 
+    def _replace_min_max(self, expr: str) -> str:
+        """Replace MIN(a, b) and MAX(a, b) calls with their value.
+
+        The rightmost call is replaced first, so a call nested in another's
+        arguments is evaluated before it. An argument that cannot be evaluated
+        yet (an unresolved variable) raises, like any other expression.
+        """
+        while True:
+            matches = list(re.finditer(r'\b(MIN|MAX)\s*\(', expr))
+            if not matches:
+                return expr
+            match = matches[-1]
+            args, end = self._split_call_args(expr, match.end())
+            if args is None or len(args) != 2:
+                raise ExpressionEvaluationError(
+                    f"{match.group(1)}() needs two arguments: {expr}")
+            values = [self.evaluate_expression(arg) for arg in args]
+            value = min(values) if match.group(1) == 'MIN' else max(values)
+            expr = expr[:match.start()] + str(value) + expr[end:]
+
+    @staticmethod
+    def _split_call_args(expr: str, start: int) -> Tuple[Optional[List[str]], int]:
+        """The comma-separated arguments of the call whose '(' ends just
+        before ``start``, and the index after its ')'; (None, start) when the
+        parentheses are unbalanced."""
+        depth = 1
+        args = []
+        arg_start = start
+        for pos in range(start, len(expr)):
+            char = expr[pos]
+            if char == '(':
+                depth += 1
+            elif char == ')':
+                depth -= 1
+                if depth == 0:
+                    args.append(expr[arg_start:pos].strip())
+                    return args, pos + 1
+            elif char == ',' and depth == 1:
+                args.append(expr[arg_start:pos].strip())
+                arg_start = pos + 1
+        return None, start
+
     def _resolve_parenthesized_expressions(self, expr: str) -> str:
         """Resolve parenthesized arithmetic expressions"""
         max_iterations = 5
@@ -1105,6 +1168,10 @@ class MemoryRegionBuilder:  # pylint: disable=too-few-public-methods
         memory_regions = {}
         failed_matches = []
 
+        # The patterns split an entry at ',' (ORIGIN = x, LENGTH = y): hide
+        # the commas of function calls such as LENGTH = MIN(a, b)
+        memory_content = _mask_nested_commas(memory_content)
+
         # Shared lookahead: matches start of next region definition or end of block
         _region_lookahead = (
             r"(?=\s+\w+\s*(?:\([^)]*\)\s*)?:\s*(?:ORIGIN|origin|org)\s*=|$|\s*})"
@@ -1213,6 +1280,8 @@ class MemoryRegionBuilder:  # pylint: disable=too-few-public-methods
                 attributes = ""  # No attributes in alternative format
                 origin_str = match.group(2).strip()
                 length_str = match.group(3).strip()
+            origin_str = origin_str.replace(_NESTED_COMMA, ',')
+            length_str = length_str.replace(_NESTED_COMMA, ',')
 
             origin = self._parse_address(origin_str)
 
