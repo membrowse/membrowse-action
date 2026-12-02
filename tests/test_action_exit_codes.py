@@ -1,0 +1,107 @@
+"""Exit codes of `membrowse report` and how the report and metrics actions
+treat them: budget and limit alerts fail the job, errors only warn unless
+fail_on_error is set."""
+
+import argparse
+import os
+import subprocess
+from pathlib import Path
+from unittest import mock
+
+import pytest
+import yaml
+
+from membrowse.commands import report
+from membrowse.commands.report import EXIT_ALERTS
+
+ROOT = Path(__file__).resolve().parent.parent
+
+ALERT_RESPONSE = {'success': True, 'data': {'alerts': {'budgets': [{
+    'budget_name': 'Absolute limit', 'exceeded_regions': ['FLASH'],
+    'current_usage': {'FLASH': 2048}, 'limits': {'FLASH': 1024},
+    'exceeded_by': {'FLASH': 1024}}]}}}
+
+
+def _upload(raw, dont_fail=False, response=None, error=None):
+    args = argparse.Namespace(target_name='t', api_key='k', api_url='https://x',
+                              identical=False, github=False,
+                              dont_fail_on_alerts=dont_fail, output_raw_response=raw)
+    side_effect = error or (lambda **_: (response or {'success': True, 'data': {}}, ''))
+    with mock.patch.object(report, 'upload_report', side_effect=side_effect):
+        return report._handle_upload_and_alerts(  # pylint: disable=protected-access
+            {}, args, {'commit_hash': 'a' * 40})
+
+
+@pytest.mark.parametrize('raw', [True, False])
+def test_report_exit_codes(raw):
+    """Alerts exit EXIT_ALERTS, an upload error 1, with or without the raw response."""
+    assert _upload(raw) == 0
+    assert _upload(raw, response=ALERT_RESPONSE) == EXIT_ALERTS
+    assert _upload(raw, dont_fail=True, response=ALERT_RESPONSE) == 0
+    assert _upload(raw, error=RuntimeError('400 Bad Request')) == 1
+
+
+def test_raw_response_is_written_on_alerts(capsys):
+    """The action reads the raw response even when alerts fail the step."""
+    _upload(True, response=ALERT_RESPONSE)
+    assert '"api_response"' in capsys.readouterr().out
+
+
+def _step_script(action, step_name=None, step_id=None):
+    steps = yaml.safe_load((ROOT / action).read_text(encoding='utf-8'))['runs']['steps']
+    step = next(s for s in steps
+                if (step_id and s.get('id') == step_id)
+                or (step_name and s.get('name') == step_name))
+    return step['run']
+
+
+def _run_step(tmp_path, script, cli_exit, env):
+    """Run an action step with `python -m membrowse` replaced by a stub that
+    prints {} and exits with cli_exit."""
+    stub = tmp_path / 'python'
+    stub.write_text(f'#!/bin/bash\necho {{}}\nexit {cli_exit}\n', encoding='utf-8')
+    stub.chmod(0o755)
+    script = script.replace('${{ steps.detect-python.outputs.python }}', str(stub))
+    output = tmp_path / 'output'
+    full_env = {**os.environ, 'RUNNER_TEMP': str(tmp_path), 'GITHUB_OUTPUT': str(output),
+                **env}
+    result = subprocess.run(['bash', '-e', '-c', script], env=full_env, cwd=tmp_path,
+                            capture_output=True, text=True, check=False)
+    return result.returncode, result.stdout + result.stderr
+
+
+REPORT_ENV = {'INPUT_ELF': 'fw.elf', 'INPUT_TARGET_NAME': 'stm32', 'INPUT_API_KEY': 'k',
+              'INPUT_VERBOSE': 'WARNING'}
+
+
+@pytest.mark.parametrize('cli_exit, fail_on_error, job_exit, warns', [
+    (0, 'false', 0, False),
+    (EXIT_ALERTS, 'false', EXIT_ALERTS, False),   # alerts fail the job
+    (EXIT_ALERTS, 'true', EXIT_ALERTS, False),
+    (1, 'false', 0, True),                        # an error only warns ...
+    (1, 'true', 1, False),                        # ... unless fail_on_error
+    (2, 'false', 0, True),
+])
+def test_report_action(tmp_path, cli_exit, fail_on_error, job_exit, warns):
+    """The report action fails on alerts and, by default, only warns on errors."""
+    code, out = _run_step(tmp_path, _step_script('action.yml', step_id='analysis'), cli_exit,
+                          {**REPORT_ENV, 'INPUT_FAIL_ON_ERROR': fail_on_error})
+    assert code == job_exit
+    assert ('::warning title=MemBrowse::No memory report was uploaded for stm32' in out) == warns
+    assert 'report_path=' in (tmp_path / 'output').read_text(encoding='utf-8')
+
+
+@pytest.mark.parametrize('cli_exit, fail_on_error, job_exit, warns', [
+    (0, 'false', 0, False),
+    (1, 'false', 0, True),
+    (1, 'true', 1, False),
+])
+def test_metrics_action(tmp_path, cli_exit, fail_on_error, job_exit, warns):
+    """The metrics action only warns on errors unless fail_on_error is set."""
+    code, out = _run_step(tmp_path, _step_script('metrics-action/action.yml',
+                                                 step_name='Upload metrics'), cli_exit,
+                          {'INPUT_TARGET_NAME': 'stm32', 'INPUT_API_KEY': 'k',
+                           'INPUT_METRICS': 'cycles=1', 'INPUT_VERBOSE': 'WARNING',
+                           'INPUT_FAIL_ON_ERROR': fail_on_error})
+    assert code == job_exit
+    assert ('::warning title=MemBrowse::Metrics were not uploaded for stm32' in out) == warns

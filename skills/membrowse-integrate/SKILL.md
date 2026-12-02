@@ -441,7 +441,8 @@ jobs:
           api_key: ${{ secrets.MEMBROWSE_API_KEY }}
           api_url: ${{ vars.MEMBROWSE_API_URL }}
           verbose: INFO
-          # Uncomment to allow CI to pass even when memory budgets are exceeded
+          # Uncomment to allow CI to pass even when a budget or limit is exceeded
+          # (set it when the comment action uses request_changes: true)
           # dont_fail_on_alerts: true
 
       - name: Post PR comment
@@ -535,7 +536,8 @@ jobs:
           api_key: ${{ secrets.MEMBROWSE_API_KEY }}
           api_url: ${{ vars.MEMBROWSE_API_URL }}
           verbose: INFO
-          # Uncomment to allow CI to pass even when memory budgets are exceeded
+          # Uncomment to allow CI to pass even when a budget or limit is exceeded
+          # (set it when the comment action uses request_changes: true)
           # dont_fail_on_alerts: true
 
   comment:
@@ -635,7 +637,8 @@ jobs:
           api_key: ${{ secrets.MEMBROWSE_API_KEY }}
           api_url: ${{ vars.MEMBROWSE_API_URL }}
           verbose: INFO
-          # Uncomment to allow CI to pass even when memory budgets are exceeded
+          # Uncomment to allow CI to pass even when a budget or limit is exceeded
+          # (set it when the comment action uses request_changes: true)
           # dont_fail_on_alerts: true
 ```
 
@@ -770,7 +773,7 @@ After creating the files, tell the user they need to configure:
 
 Tell the user how to test:
 
-1. **Test Report Workflow**: Create a PR to trigger the report workflow
+1. **Test Report Workflow**: Create a PR to trigger the report workflow. A MemBrowse error (upload, API key, ELF or linker script) does not fail the job; it shows as a "MemBrowse" warning on the run summary, so check that there is none
 2. **Test Onboard Workflow**: Go to Actions → "Onboard to MemBrowse" → Run workflow (start with 10 commits)
 3. **Verify PR Comments**: After the report workflow completes, check the PR for a memory usage comment
 
@@ -840,12 +843,13 @@ Before modifying the README:
 
 After the integration is working, mention these optional features the user can explore:
 
-- **Memory budgets**: Set RAM/Flash budgets in the MemBrowse portal. PRs that exceed budgets will show alerts. Use `dont_fail_on_alerts: true` in the action to prevent CI failure on budget alerts.
+- **Memory budgets and limits**: Set RAM/Flash budgets or limits in the MemBrowse portal. PRs that exceed them show alerts and fail the report step; use `dont_fail_on_alerts: true` in the action to keep CI green on alerts.
+- **MemBrowse errors**: An upload or API error, a missing ELF or a linker script MemBrowse cannot parse does not fail CI by default: the report step passes with a warning on the run. Set `fail_on_error: true` on the report (and metrics) action to fail the job instead, e.g. once the integration is known to work.
 - **Onboard options**: The onboard action supports `build_dirs` (only rebuild when specific directories change) and `initial_commit` (start from a specific commit hash).
 - **Skip unchanged commits**: Use the `identical` input with a paths-filter action to skip MemBrowse analysis on commits that don't touch source code (e.g., docs-only changes).
 - **Custom PR comment template**: Use `comment_template` in the comment action to customize the PR comment format with a Jinja2 template.
 - **Quiet PRs**: Set `skip_unchanged: true` in the comment action to post no comment on PRs that change no memory region and trigger no budget alert. An existing MemBrowse comment is still updated. To also ignore small changes, set `min_change` to a threshold in bytes (`512`, `2KB`) or percent of the region's previous usage (`0.5%`): a comment is created only when some region changed by at least that much or a budget alert fired.
-- **Request changes instead of failing CI**: Set `request_changes: true` in the comment action to also submit a "Request changes" review while a budget alert fires or, when `min_change` is set, some region grows by at least `min_change`. CI stays green. The action updates the review on later pushes and dismisses it once memory is back within the limits. A maintainer who accepts the increase dismisses the review (the reason stays in the PR timeline), and the action does not ask again for those regions unless they grow further. A PR whose build is skipped (no source files changed) has nothing over a limit, so the review is dismissed then too. The comment job needs `permissions: pull-requests: write`. For fork PRs, use Pattern C (the `workflow_run` comment workflow): in a `pull_request` workflow, the token of a fork PR is read-only.
+- **Request changes instead of failing CI**: Set `request_changes: true` in the comment action to also submit a "Request changes" review while a budget alert fires or, when `min_change` is set, some region grows by at least `min_change`. Set `dont_fail_on_alerts: true` on the report action too, so CI stays green and the review is the only signal (otherwise the report step also fails on the alert). The action updates the review on later pushes and dismisses it once memory is back within the limits. A maintainer who accepts the increase dismisses the review (the reason stays in the PR timeline), and the action does not ask again for those regions unless they grow further. A PR whose build is skipped (no source files changed) has nothing over a limit, so the review is dismissed then too. The comment job needs `permissions: pull-requests: write`. For fork PRs, use Pattern C (the `workflow_run` comment workflow): in a `pull_request` workflow, the token of a fork PR is read-only.
 
 ## Troubleshooting Reference
 
