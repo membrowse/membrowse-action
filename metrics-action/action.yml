@@ -17,9 +17,10 @@ inputs:
     description: |
       Metrics, one per line, as NAME=VALUE or NAME=VALUE UNIT. Blank lines
       and lines starting with # are ignored. Values usually come from an
-      earlier step's outputs. Example:
-        Boot time=${{ steps.bench.outputs.boot_ms }} ms
-        CoreMark=${{ steps.bench.outputs.coremark }}
+      earlier step's outputs (steps.<id>.outputs.<name> in an expression).
+      Example:
+        Boot time=12.5 ms
+        CoreMark=3400
     required: false
     default: ''
   metrics_file:
@@ -179,7 +180,7 @@ runs:
         status=0
         "${{ steps.detect-python.outputs.python }}" -m membrowse "${GLOBAL_ARGS[@]}" metrics "${ARGS[@]}" -- "${METRIC_ARGS[@]}" || status=$?
         if [ "$status" -ne 0 ]; then
-          case "${INPUT_FAIL_ON_ERROR,,}" in
+          case "$(printf '%s' "$INPUT_FAIL_ON_ERROR" | tr '[:upper:]' '[:lower:]')" in
             true|1|yes|on)
               exit "$status"
               ;;

@@ -3,10 +3,11 @@ first parent when the job built it (issue #235)."""
 
 import json
 import os
+import subprocess
 import tempfile
 from unittest.mock import patch
 
-from membrowse.utils.git import detect_github_metadata
+from membrowse.utils.git import _pr_merge_commit_base, detect_github_metadata
 
 
 class TestPullRequestMergeCommitBase:
@@ -29,8 +30,12 @@ class TestPullRequestMergeCommitBase:
         def side_effect(cmd, **_):
             if cmd == ['rev-parse', 'HEAD']:
                 return head_checked_out
-            if cmd[:3] == ['rev-list', '--parents', '-n']:
-                return ' '.join([merge, *merge_parents]) if cmd[-1] == merge else None
+            if cmd[:2] == ['cat-file', 'commit']:
+                if cmd[-1] != merge:
+                    return None
+                return '\n'.join([f'tree {self._sha(5)}',
+                                  *(f'parent {p}' for p in merge_parents),
+                                  'author a <a> 0 +0000', '', 'parent in the message'])
             if cmd[0] == 'rev-list':
                 return head if cmd[-1] == head else None
             if 'symbolic-ref' in cmd or 'for-each-ref' in cmd:
@@ -75,3 +80,41 @@ class TestPullRequestMergeCommitBase:
         for parents in ([b2, self._sha(3)], [b2]):
             metadata, _, b1, *_ = self._run(merge, parents)
             assert metadata['base_commit_hash'] == b1
+
+
+def _git(cwd, *args):
+    """Run git in cwd with a fixed identity; return stdout."""
+    env = {**os.environ, 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t',
+           'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t'}
+    return subprocess.run(['git', *args], cwd=cwd, env=env, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def test_shallow_merge_checkout_finds_the_base(tmp_path, monkeypatch):
+    """actions/checkout's default fetch-depth 1 checks out the merge commit
+    as a shallow boundary, whose parents `git rev-list` does not show; the
+    parents are read from the commit object instead."""
+    origin = tmp_path / 'origin'
+    origin.mkdir()
+    _git(origin, 'init', '-q', '-b', 'main')
+    def commit(name):
+        (origin / name).write_text(name)
+        _git(origin, 'add', name)
+        _git(origin, 'commit', '-q', '-m', name)
+
+    commit('a')
+    _git(origin, 'checkout', '-q', '-b', 'pr')
+    commit('p')
+    _git(origin, 'checkout', '-q', 'main')
+    commit('b')  # the base branch moves after the PR branched off
+    head = _git(origin, 'rev-parse', 'pr')
+    base = _git(origin, 'rev-parse', 'main')
+    _git(origin, 'merge', '-q', '--no-ff', 'pr', '-m', 'merge')
+    merge = _git(origin, 'rev-parse', 'HEAD')
+
+    _git(tmp_path, 'clone', '-q', '--depth', '1', origin.as_uri(), 'checkout')
+    checkout = tmp_path / 'checkout'
+    assert _git(checkout, 'rev-list', '--parents', '-n', '1', merge) == merge
+
+    monkeypatch.chdir(checkout)
+    assert _pr_merge_commit_base(merge, head) == base

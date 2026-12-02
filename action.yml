@@ -371,7 +371,7 @@ runs:
             exit "$status"
             ;;
         esac
-        case "${INPUT_FAIL_ON_ERROR,,}" in
+        case "$(printf '%s' "$INPUT_FAIL_ON_ERROR" | tr '[:upper:]' '[:lower:]')" in
           true|1|yes|on)
             exit "$status"
             ;;
