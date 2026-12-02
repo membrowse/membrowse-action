@@ -5,11 +5,12 @@ fail_on_error is set."""
 import argparse
 import os
 import subprocess
+import sys
+import textwrap
 from pathlib import Path
 from unittest import mock
 
 import pytest
-import yaml
 
 from membrowse.commands import report
 from membrowse.commands.report import EXIT_ALERTS
@@ -47,12 +48,23 @@ def test_raw_response_is_written_on_alerts(capsys):
     assert '"api_response"' in capsys.readouterr().out
 
 
-def _step_script(action, step_name=None, step_id=None):
-    steps = yaml.safe_load((ROOT / action).read_text(encoding='utf-8'))['runs']['steps']
-    step = next(s for s in steps
-                if (step_id and s.get('id') == step_id)
-                or (step_name and s.get('name') == step_name))
-    return step['run']
+def _step_script(action, marker):
+    """The `run: |` script of the step whose header contains ``marker``
+    (e.g. ``id: analysis``), read as text: PyYAML is not a dependency."""
+    lines = (ROOT / action).read_text(encoding='utf-8').splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == marker)
+    run = next(i for i in range(start, len(lines)) if lines[i].strip() == 'run: |')
+    indent = len(lines[run]) - len(lines[run].lstrip())
+    body = []
+    for line in lines[run + 1:]:
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break
+        body.append(line)
+    return textwrap.dedent('\n'.join(body)) + '\n'
+
+
+shell_only = pytest.mark.skipif(sys.platform == 'win32',
+                                reason='the action steps are bash scripts')
 
 
 def _run_step(tmp_path, script, cli_exit, env):
@@ -82,9 +94,10 @@ REPORT_ENV = {'INPUT_ELF': 'fw.elf', 'INPUT_TARGET_NAME': 'stm32', 'INPUT_API_KE
     (1, 'true', 1, False),                        # ... unless fail_on_error
     (2, 'false', 0, True),
 ])
+@shell_only
 def test_report_action(tmp_path, cli_exit, fail_on_error, job_exit, warns):
     """The report action fails on alerts and, by default, only warns on errors."""
-    code, out = _run_step(tmp_path, _step_script('action.yml', step_id='analysis'), cli_exit,
+    code, out = _run_step(tmp_path, _step_script('action.yml', 'id: analysis'), cli_exit,
                           {**REPORT_ENV, 'INPUT_FAIL_ON_ERROR': fail_on_error})
     assert code == job_exit
     assert ('::warning title=MemBrowse::No memory report was uploaded for stm32' in out) == warns
@@ -96,10 +109,11 @@ def test_report_action(tmp_path, cli_exit, fail_on_error, job_exit, warns):
     (1, 'false', 0, True),
     (1, 'true', 1, False),
 ])
+@shell_only
 def test_metrics_action(tmp_path, cli_exit, fail_on_error, job_exit, warns):
     """The metrics action only warns on errors unless fail_on_error is set."""
     code, out = _run_step(tmp_path, _step_script('metrics-action/action.yml',
-                                                 step_name='Upload metrics'), cli_exit,
+                                                 '- name: Upload metrics'), cli_exit,
                           {'INPUT_TARGET_NAME': 'stm32', 'INPUT_API_KEY': 'k',
                            'INPUT_METRICS': 'cycles=1', 'INPUT_VERBOSE': 'WARNING',
                            'INPUT_FAIL_ON_ERROR': fail_on_error})
