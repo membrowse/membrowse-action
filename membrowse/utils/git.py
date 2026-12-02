@@ -783,16 +783,32 @@ def _pr_merge_commit_base(merge_sha: str, head_sha: str) -> Optional[str]:
     checked it out (HEAD is GITHUB_SHA) and its second parent is the PR head
     is its first parent returned; a job that built the PR head itself, or
     whose workspace root is not the repository, keeps pull_request.base.sha.
+
+    The parents are read from the commit object itself: at actions/checkout's
+    default fetch-depth 1 the merge commit is a shallow boundary, for which
+    `git rev-list --parents` and `git log` report no parents, even after the
+    ancestry fetch has brought in the PR head's history.
     """
     if not (_is_full_sha1(merge_sha) and _is_full_sha1(head_sha)):
         return None
     if (run_git_command(['rev-parse', 'HEAD']) or '').lower() != merge_sha.lower():
         return None
-    parents = (run_git_command(['rev-list', '--parents', '-n', '1', merge_sha]) or '').split()
-    if len(parents) == 3 and parents[2].lower() == head_sha.lower() \
-            and _is_full_sha1(parents[1]):
-        return parents[1].lower()
+    parents = _commit_object_parents(merge_sha)
+    if len(parents) == 2 and parents[1] == head_sha.lower() and _is_full_sha1(parents[0]):
+        return parents[0]
     return None
+
+
+def _commit_object_parents(commit_sha: str) -> List[str]:
+    """The parent lines of a commit object's header, lowercased, in order."""
+    raw = run_git_command(['cat-file', 'commit', commit_sha]) or ''
+    parents = []
+    for line in raw.split('\n'):
+        if not line:  # the header ends at the first blank line
+            break
+        if line.startswith('parent '):
+            parents.append(line[len('parent '):].strip().lower())
+    return parents
 
 
 def _first_parent(commit_sha: str, ancestry: Optional[List[str]]) -> Optional[str]:

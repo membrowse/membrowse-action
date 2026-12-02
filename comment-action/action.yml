@@ -148,12 +148,12 @@ runs:
 
         # Shared comment flags
         COMMON_ARGS=()
-        case "${INPUT_FOOTER,,}" in
+        case "$(printf '%s' "$INPUT_FOOTER" | tr '[:upper:]' '[:lower:]')" in
           false|0|no|off)
             COMMON_ARGS+=(--no-footer)
             ;;
         esac
-        case "${INPUT_SKIP_UNCHANGED,,}" in
+        case "$(printf '%s' "$INPUT_SKIP_UNCHANGED" | tr '[:upper:]' '[:lower:]')" in
           true|1|yes|on)
             COMMON_ARGS+=(--skip-unchanged)
             ;;
@@ -161,7 +161,7 @@ runs:
         if [ -n "$INPUT_MIN_CHANGE" ]; then
           COMMON_ARGS+=(--min-change "$INPUT_MIN_CHANGE")
         fi
-        case "${INPUT_REQUEST_CHANGES,,}" in
+        case "$(printf '%s' "$INPUT_REQUEST_CHANGES" | tr '[:upper:]' '[:lower:]')" in
           true|1|yes|on)
             COMMON_ARGS+=(--request-changes)
             ;;
