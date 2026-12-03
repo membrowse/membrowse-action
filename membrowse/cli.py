@@ -54,8 +54,8 @@ examples:
       --target-name stm32f4 --api-key "$API_KEY"
 
   # Onboard - analyze and upload last 50 commits
-  membrowse onboard 50 "make build" build/firmware.elf "linker.ld" \\
-      esp32 "$API_KEY" https://api.membrowse.com
+  membrowse onboard 50 "make build" build/firmware.elf \\
+      esp32 "$API_KEY" https://api.membrowse.com --ld-scripts "linker.ld"
 
   # Summary - get memory footprint summary for a commit
   membrowse summary abc123 --api-key "$API_KEY"
