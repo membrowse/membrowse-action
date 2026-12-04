@@ -7,7 +7,7 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 from urllib.parse import urlparse
 
 import requests
@@ -730,7 +730,8 @@ def detect_github_metadata() -> Dict[str, Any]:
         # merge commit GitHub builds contains the current tip. When the job
         # built that merge commit, compare against its first parent, so base
         # branch commits merged in since are not reported as the PR's change.
-        merge_base = _pr_merge_commit_base(os.environ.get('GITHUB_SHA', ''), event.head_sha)
+        merge_base = _pr_merge_commit_base(
+            os.environ.get('GITHUB_SHA', ''), event.head_sha, event.base_sha)
         if merge_base:
             metadata['base_commit_hash'] = merge_base
     elif event_name == 'workflow_run' and commit_sha:
@@ -775,7 +776,8 @@ def _is_first_run_attempt() -> bool:
     return os.environ.get('GITHUB_RUN_ATTEMPT', '1').strip() in ('', '1')
 
 
-def _pr_merge_commit_base(merge_sha: str, head_sha: str) -> Optional[str]:
+def _pr_merge_commit_base(merge_sha: str, head_sha: str,
+                          base_sha: str = '') -> Optional[str]:
     """The base branch tip a pull_request job built against, or None.
 
     GITHUB_SHA of a pull_request event is GitHub's test merge commit: first
@@ -788,27 +790,83 @@ def _pr_merge_commit_base(merge_sha: str, head_sha: str) -> Optional[str]:
     default fetch-depth 1 the merge commit is a shallow boundary, for which
     `git rev-list --parents` and `git log` report no parents, even after the
     ancestry fetch has brought in the PR head's history.
+
+    A PR stacked on another open PR (its base branch is that PR's head
+    branch) is built on top of the other PR's own test merge commit, not on
+    the base branch tip. No report is ever filed under a test merge commit:
+    the other PR's build of it is filed under its head, the test merge's
+    second parent, which is returned instead (see _test_merge_head).
     """
     if not (_is_full_sha1(merge_sha) and _is_full_sha1(head_sha)):
         return None
     if (run_git_command(['rev-parse', 'HEAD']) or '').lower() != merge_sha.lower():
         return None
-    parents = _commit_object_parents(merge_sha)
-    if len(parents) == 2 and parents[1] == head_sha.lower() and _is_full_sha1(parents[0]):
-        return parents[0]
+    commit = _read_commit(merge_sha)
+    parents = commit[0] if commit else []
+    if not (len(parents) == 2 and parents[1] == head_sha.lower()
+            and _is_full_sha1(parents[0])):
+        return None
+    first = parents[0]
+    if first == (base_sha or '').lower():
+        return first  # pull_request.base.sha is a branch commit, not a test merge
+    return _test_merge_head(first) or first
+
+
+def _test_merge_head(commit_sha: str) -> Optional[str]:
+    """The PR head a GitHub test merge commit merges, or None if commit_sha
+    is not one (or cannot be read).
+
+    A test merge commit has two parents and the subject GitHub gives it,
+    `Merge <second parent> into <first parent>` with both SHAs in full; a
+    merge made on a branch reads `Merge branch ...` or `Merge pull request
+    ...`. The commit is read locally if present, else through the GitHub API
+    (at fetch-depth 1 the merge commit's parents are not fetched).
+    """
+    commit = _read_commit(commit_sha) or _github_api_commit(commit_sha)
+    if not commit:
+        return None
+    parents, subject = commit
+    if len(parents) == 2 and all(_is_full_sha1(p) for p in parents) \
+            and subject.strip().lower() == f'merge {parents[1]} into {parents[0]}':
+        return parents[1]
     return None
 
 
-def _commit_object_parents(commit_sha: str) -> List[str]:
-    """The parent lines of a commit object's header, lowercased, in order."""
-    raw = run_git_command(['cat-file', 'commit', commit_sha]) or ''
-    parents = []
-    for line in raw.split('\n'):
-        if not line:  # the header ends at the first blank line
-            break
-        if line.startswith('parent '):
-            parents.append(line[len('parent '):].strip().lower())
-    return parents
+def _read_commit(commit_sha: str) -> Optional[Tuple[List[str], str]]:
+    """A local commit object's parents (lowercased, in order) and subject,
+    or None when the object is not in the repository."""
+    raw = run_git_command(['cat-file', 'commit', commit_sha])
+    if not raw:
+        return None
+    # The header ends at the first blank line; the message follows.
+    header, _, message = raw.partition('\n\n')
+    parents = [line[len('parent '):].strip().lower()
+               for line in header.split('\n') if line.startswith('parent ')]
+    return parents, message.split('\n', 1)[0]
+
+
+def _github_api_commit(commit_sha: str) -> Optional[Tuple[List[str], str]]:
+    """A commit's parents (lowercased, in order) and subject through the
+    GitHub git database API, or None without a token or on any failure."""
+    repo = os.environ.get('GITHUB_REPOSITORY', '')
+    token = github_rest.get_token()
+    if not repo or not token:
+        return None
+    host = urlparse(os.environ.get('GITHUB_SERVER_URL', '')).hostname or ''
+    try:
+        resp = requests.get(
+            f'{github_rest.api_base(host)}/repos/{repo}/git/commits/{commit_sha}',
+            headers=github_rest.auth_headers(token), timeout=_ANCESTRY_HTTP_TIMEOUT)
+        if resp.status_code != 200:
+            logger.debug("Commit API returned %s for %s", resp.status_code, commit_sha)
+            return None
+        data = resp.json()
+        parents = [str(p.get('sha', '')).lower() for p in data.get('parents') or []]
+        subject = str(data.get('message') or '').split('\n', 1)[0]
+    except (requests.RequestException, ValueError, AttributeError, TypeError) as exc:
+        logger.debug("Commit API request failed for %s: %s", commit_sha, exc)
+        return None
+    return parents, subject
 
 
 def _first_parent(commit_sha: str, ancestry: Optional[List[str]]) -> Optional[str]:
