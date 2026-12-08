@@ -2,7 +2,13 @@
 Human-readable formatting utilities for memory reports.
 """
 
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
+
+from .grouping import RegionGrouper, base_name, with_distinct_source_files
+
+# Rows shown per region unless all are asked for
+TOP_GROUPS = 15
+TOP_REGION_SYMBOLS = 10
 
 
 def _format_bytes(num_bytes: int) -> str:
@@ -329,8 +335,64 @@ def _format_memory_regions(report: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _region_symbols(report: Dict[str, Any], region_name: str) -> List[Dict[str, Any]]:
+    """Symbols with a size that are in one of the region's sections."""
+    sections = {s.get('name') for s in report['memory_layout'][region_name].get('sections', [])}
+    return [s for s in report.get('symbols', [])
+            if s.get('size', 0) > 0 and s.get('section') in sections]
+
+
+def _format_region_groups(
+    region_name: str, region: Dict[str, Any], grouper: RegionGrouper, show_all: bool
+) -> str:
+    """Format a region's used bytes per library or source file.
+
+    The rows add up to the size of the region's sections.
+    """
+    groups = grouper.region_groups(region)
+    used = sum(s.get('size', 0) for s in region.get('sections', []))
+    rows = sorted(groups.items(), key=lambda item: (-item[1], item[0]))
+    if not show_all and len(rows) > TOP_GROUPS + 1:
+        rest = rows[TOP_GROUPS:]
+        rows = rows[:TOP_GROUPS]
+        rows.append((f"({len(rest)} more)", sum(size for _, size in rest)))
+    unattributed = used - sum(groups.values())
+    if unattributed > 0:
+        rows.append(("(no symbol)", unattributed))
+
+    title = f"{region_name} by {grouper.group_by}"
+    header = f"{grouper.group_by.capitalize():<60} {'Size':>18}  {'Of used':>8}"
+    lines = [title, "=" * len(title), "", header, "-" * len(header)]
+    for name, size in rows:
+        if len(name) > 58:
+            name = "..." + name[-55:]
+        lines.append(f"{name:<60} {size:>12,} bytes  {size / used * 100:>7.1f}%")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _format_region_details(
+    report: Dict[str, Any], group_by: Optional[str], show_all: bool
+) -> List[str]:
+    """Format what uses each region: its groups, then its largest symbols."""
+    grouper = RegionGrouper(report, group_by)
+    parts = []
+    for name, region in sorted(report.get('memory_layout', {}).items(),
+                               key=lambda item: item[1].get('address', 0)):
+        if not any(s.get('size', 0) > 0 for s in region.get('sections', [])):
+            continue
+        if not _region_symbols(report, name):
+            continue
+        parts.append(_format_region_groups(name, region, grouper, show_all))
+        if not show_all:
+            parts.append(_format_top_symbols(
+                report, top_n=TOP_REGION_SYMBOLS, region_name=name))
+    return parts
+
+
 def _format_top_symbols(  # pylint: disable=too-many-locals,too-many-branches
-    report: Dict[str, Any], top_n: int = 20, show_all: bool = False
+    report: Dict[str, Any], top_n: int = 20, show_all: bool = False,
+    region_name: Optional[str] = None
 ) -> str:
     """Format top N largest symbols or all symbols.
 
@@ -338,14 +400,14 @@ def _format_top_symbols(  # pylint: disable=too-many-locals,too-many-branches
         report: Memory report dictionary
         top_n: Number of top symbols to show (ignored if show_all is True)
         show_all: If True, show all symbols instead of just top N
+        region_name: Only show symbols in this region's sections
 
     Returns:
         Formatted symbols table
     """
-    if show_all:
-        title = "All Symbols"
-    else:
-        title = f"Top {top_n} Largest Symbols"
+    title = "All Symbols" if show_all else f"Top {top_n} Largest Symbols"
+    if region_name:
+        title += f" in {region_name}"
 
     lines = [
         title,
@@ -354,6 +416,8 @@ def _format_top_symbols(  # pylint: disable=too-many-locals,too-many-branches
     ]
 
     symbols = report.get('symbols', [])
+    if region_name:
+        symbols = _region_symbols(report, region_name)
 
     if not symbols:
         lines.append("No symbols found.")
@@ -410,7 +474,7 @@ def _format_top_symbols(  # pylint: disable=too-many-locals,too-many-branches
             f"{sym_type:<10} {section:<20} {source_file:<30}"
         )
         if has_archive_info:
-            archive = symbol.get('archive', '')
+            archive = base_name(symbol.get('archive', ''))
             if len(archive) > 28:
                 archive = archive[:25] + "..."
             row += f"  {archive:<30}"
@@ -425,20 +489,29 @@ def _format_top_symbols(  # pylint: disable=too-many-locals,too-many-branches
     return "\n".join(lines)
 
 
-def format_report_human_readable(report: Dict[str, Any], show_all_symbols: bool = False) -> str:
+def format_report_human_readable(
+    report: Dict[str, Any], show_all_symbols: bool = False,
+    group_by: Optional[str] = None
+) -> str:
     """Format memory report in human-readable format.
 
     Args:
         report: Memory report dictionary containing symbols, memory_layout, etc.
-        show_all_symbols: If True, show all symbols instead of just top 20
+        show_all_symbols: If True, show all groups and one table of all
+            symbols instead of the largest of each region
+        group_by: 'library' or 'file'; by default library when the report
+            has map file data, else file
 
     Returns:
         Formatted string with ELF metadata, memory regions, and symbols.
     """
-    sections = [
+    report = with_distinct_source_files(report)
+    details = _format_region_details(report, group_by, show_all_symbols)
+    if show_all_symbols or not details:
+        details.append(_format_top_symbols(report, show_all=show_all_symbols))
+
+    return "\n".join([
         _format_elf_metadata(report),
         _format_memory_regions(report),
-        _format_top_symbols(report, show_all=show_all_symbols)
-    ]
-
-    return "\n".join(sections)
+        *details,
+    ])

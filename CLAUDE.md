@@ -27,6 +27,9 @@ membrowse report firmware.elf "linker.ld"
 # Output as JSON instead
 membrowse report firmware.elf "linker.ld" --json
 
+# Split each region's usage by library (the default with a map file) or source file
+membrowse report firmware.elf "linker.ld" --map-file firmware.map --group-by library
+
 # Save JSON to file
 membrowse report firmware.elf "linker.ld" --json > report.json
 

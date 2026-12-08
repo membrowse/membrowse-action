@@ -93,6 +93,15 @@ class Symbol:  # pylint: disable=too-many-instance-attributes
     visibility: str = ""
     archive: str = ""
     object_file: str = ""
+    # Whole path of source_file. Not part of the report schema.
+    source_path: str = ""
+
+    def to_dict(self, with_source_path: bool = False) -> Dict[str, Any]:
+        """Return the symbol's entry in the report."""
+        entry = dict(self.__dict__)
+        if not with_source_path:
+            del entry['source_path']
+        return entry
 
 
 @dataclass

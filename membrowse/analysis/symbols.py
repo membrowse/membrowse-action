@@ -278,7 +278,7 @@ class SymbolExtractor:  # pylint: disable=too-few-public-methods
                     symbol, section_names)
 
                 # Get source file using the source resolver
-                source_file = source_resolver.extract_source_file(
+                source_file, source_path = source_resolver.extract_source(
                     symbol_name, symbol_type, symbol_address
                 )
                 source_line = source_resolver.extract_source_line(
@@ -325,7 +325,8 @@ class SymbolExtractor:  # pylint: disable=too-few-public-methods
                     source_line=source_line,
                     visibility=visibility,
                     archive=archive,
-                    object_file=object_file
+                    object_file=object_file,
+                    source_path=source_path
                 ))
 
         except (IOError, OSError) as e:

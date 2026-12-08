@@ -11,6 +11,7 @@ from typing import Dict, Any, List, Optional
 from ..utils.git import detect_git_metadata, detect_github_metadata, get_ancestry
 from ..utils.budget_alerts import iter_budget_alerts
 from ..utils.formatter import format_report_human_readable
+from ..utils.grouping import GROUP_BY_CHOICES, without_source_paths
 from ..utils.github import is_pull_request_event
 from ..linker.parser import LinkerScriptParser
 from ..core.generator import ReportGenerator
@@ -305,7 +306,10 @@ examples:
   # Local mode - human-readable output (default)
   membrowse report firmware.elf "linker.ld"
 
-  # Show all symbols instead of top 20
+  # Show which libraries use each region (needs the linker's map file)
+  membrowse report firmware.elf "linker.ld" --map-file firmware.map
+
+  # Show all symbols instead of the largest of each region
   membrowse report firmware.elf "linker.ld" --all-symbols
 
   # Output as JSON
@@ -517,7 +521,16 @@ examples:
     output_group.add_argument(
         '--all-symbols',
         action='store_true',
-        help='Display all symbols instead of just top 20 (human-readable mode only)'
+        help='Display all symbols and groups instead of the largest of each '
+             'region (human-readable mode only)'
+    )
+    output_group.add_argument(
+        '--group-by',
+        choices=GROUP_BY_CHOICES,
+        default=None,
+        help='Split each region\'s usage by library or by source file '
+             '(human-readable mode only). Default: library with --map-file, '
+             'which is where library names come from, else file.'
     )
     output_group.add_argument(
         '--ld-include-dir',
@@ -609,6 +622,7 @@ def generate_report(  # pylint: disable=too-many-arguments,too-many-positional-a
     exclude_alignment: bool = False,
     partition_table: Optional[str] = None,
     partition_name: Optional[str] = None,
+    with_source_paths: bool = False,
 ) -> dict:
     """
     Generate a memory footprint report from ELF and optionally linker scripts.
@@ -648,6 +662,8 @@ def generate_report(  # pylint: disable=too-many-arguments,too-many-positional-a
             one ``app_partition`` region. Requires the ESP-IDF linker scripts.
         partition_name: App slot to measure against (default: the smallest
             app partition). Only used with ``partition_table``.
+        with_source_paths: Add each symbol's whole ``source_path``, for the
+            human-readable report. Not part of the report schema.
 
     Returns:
         dict: Memory analysis report (JSON-serializable)
@@ -695,6 +711,7 @@ def generate_report(  # pylint: disable=too-many-arguments,too-many-positional-a
             source_root=source_root,
             exclude_alignment=exclude_alignment,
             app_partition=app_partition,
+            with_source_paths=with_source_paths,
         )
         report = generator.generate_report()
 
@@ -1229,13 +1246,14 @@ def run_report(args: argparse.Namespace) -> int:
                 exclude_alignment=getattr(args, 'exclude_alignment', False),
                 partition_table=getattr(args, 'partition_table', None),
                 partition_name=getattr(args, 'partition_name', None),
+                with_source_paths=not upload_mode and not getattr(args, 'json', False),
             )
         except ValueError as e:
             logger.error("Failed to generate report: %s", e)
             return 1
 
     json_file = getattr(args, 'json_file', None)
-    if json_file and not _write_report_json(report, json_file):
+    if json_file and not _write_report_json(without_source_paths(report), json_file):
         return 1
 
     # If not uploading, output report to stdout
@@ -1244,7 +1262,9 @@ def run_report(args: argparse.Namespace) -> int:
             print(json.dumps(report, indent=2))
         else:
             show_all_symbols = getattr(args, 'all_symbols', False)
-            print(format_report_human_readable(report, show_all_symbols=show_all_symbols))
+            print(format_report_human_readable(
+                report, show_all_symbols=show_all_symbols,
+                group_by=getattr(args, 'group_by', None)))
         return 0
 
     # Build commit_info dict in metadata['git'] format
