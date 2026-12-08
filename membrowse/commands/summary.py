@@ -3,6 +3,7 @@
 import json
 import argparse
 import logging
+import sys
 from pathlib import Path
 from typing import Dict, Any
 
@@ -129,6 +130,9 @@ def run_summary(args) -> int:
             context = build_summary_template_context(response)
             template_path = args.template or str(DEFAULT_TEMPLATE)
             output = render_jinja2_template(template_path, context)
+            # The comment has characters that a Windows code page lacks
+            if hasattr(sys.stdout, 'reconfigure'):
+                sys.stdout.reconfigure(encoding='utf-8')
             print(output)
 
         return 0

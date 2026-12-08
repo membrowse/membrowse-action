@@ -2,6 +2,7 @@
 default PR comment's wording of budget and limit alerts."""
 
 import argparse
+import io
 import runpy
 from unittest import mock
 
@@ -112,9 +113,9 @@ def test_every_changed_region_is_a_table_row():
         _target('b'))
     assert '**1 of 2 targets changed**' in comment
     # regions are sorted by name
-    assert (r'| **a** | CCM | $`\color{#e5534b}{\textsf{-12 B}}`$ | 500 B |  |'
+    assert (r'| **a** | CCM | $`\color{#e5534b}{\textsf{▼ 12 B}}`$ | 500 B |  |'
             '\n'
-            r'|  | FLASH | $`\color{#2da44e}{\textsf{+24 B}}`$ | 1.00 KB | 25.0% |') in comment
+            r'|  | FLASH | $`\color{#2da44e}{\textsf{▲ 24 B}}`$ | 1.00 KB | 25.0% |') in comment
     assert 'Unchanged: b' in comment
 
 
@@ -144,6 +145,19 @@ def test_no_target_is_hidden():
     rows = [line for line in comment.splitlines() if line.startswith('| **')]
     assert len(rows) == 50
     assert rows[0].startswith('| **t50**') and rows[-1].startswith('| **t01**')
+
+
+def test_summary_prints_on_a_windows_code_page(monkeypatch):
+    """The triangles are not in cp1252; the markdown is printed as UTF-8."""
+    response = {'success': True, 'data': {'targets': [_target('a', ('FLASH', 1, 2, 0))]}}
+    stdout = io.TextIOWrapper(io.BytesIO(), encoding='cp1252')
+    monkeypatch.setattr('sys.stdout', stdout)
+    args = argparse.Namespace(commit_sha='abc', api_key='k', api_url='http://x',
+                              json=False, template=None)
+    with mock.patch.object(summary.MemBrowseClient, 'get_summary', return_value=response):
+        assert run_summary(args) == 0
+    stdout.flush()
+    assert '▲ 1 B' in stdout.buffer.getvalue().decode('utf-8')
 
 
 def test_no_changes():

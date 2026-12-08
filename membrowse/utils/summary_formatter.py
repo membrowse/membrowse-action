@@ -213,8 +213,12 @@ def _colored(text: str, color: str) -> str:
 
 
 def colored_delta(region: dict) -> str:
-    """A region's change, colored as in a git diff: + is green, - is red."""
-    return _colored(f"{region['delta_str']} B", _GREEN if region['delta'] > 0 else _RED)
+    """A region's change: a green triangle up for growth, a red one down for
+    shrinkage (the colors of a git diff), and the number of bytes."""
+    size = f"{abs(region['delta']):,} B"
+    if region['delta'] > 0:
+        return _colored(f"▲ {size}", _GREEN)
+    return _colored(f"▼ {size}", _RED)
 
 
 def size_str(size: int) -> str:
@@ -233,7 +237,7 @@ _ALMOST_NO_SPACE = 95
 
 def utilization(region: dict) -> str:
     """How full a region is, marked yellow or red when close to its limit;
-    empty without a limit. Shortcodes, since not every console prints emoji."""
+    empty without a limit."""
     if not region.get('limit_size'):
         return ''
     percent = region['utilization_pct']
