@@ -1,30 +1,7 @@
-{# Up to max_diffs changed targets are shown as diff blocks; more become one
-   table of max_rows targets, with the rest and the diff blocks collapsed. #}
-{% set max_diffs = 3 %}
-{% set max_rows = 10 %}
 {% set changed = targets | selectattr('has_changes') | list | by_impact %}
 {% set unchanged = targets | rejectattr('has_changes') | rejectattr('has_alerts') | list %}
 {% macro target_name(target) %}
 {% if target.comparison_url %}[{{ target.name }}]({{ target.comparison_url }}){% else %}{{ target.name }}{% endif %}
-{% endmacro %}
-{% macro target_diff(target) %}
-```diff
-{{ target.regions | memory_diff }}
-```
-{% for region in target.regions if target.sections_by_region.get(region.name) %}
-{% if loop.first %}<sub>{% endif %}{{ region.name }}: {% for section in target.sections_by_region[region.name] %}`{{ section.name }}` {{ section.delta_str }} B{% if not loop.last %}, {% endif %}{% endfor %}{% if loop.last %}</sub>{% else %} &middot; {% endif %}
-{% endfor %}
-
-{% endmacro %}
-{% macro region_table(rows) %}
-| Target | Region | Change | Used | Full |
-|---|---|--:|--:|--:|
-{% for target in rows %}
-{% set alerted = target.alerts | map(attribute='region') | list %}
-{% for region in target.regions %}
-| {% if loop.first %}**{{ target_name(target) | trim }}**{% endif %} | {{ region.name }}{% if region.name in alerted %} :warning:{% endif %} | {{ region.delta_str }} B | {{ "{:,}".format(region.used_size) }} B | {% if region.limit_size %}{{ "%.1f" | format(region.utilization_pct) }}%{% endif %} |
-{% endfor %}
-{% endfor %}
 {% endmacro %}
 {% if has_alerts %}
 > :warning: **Memory limits exceeded**
@@ -35,41 +12,34 @@
 {% endfor %}
 
 {% endif %}
-{% if not changed %}
-No memory changes.
+{% if changed %}
+**{{ changed | length }} of {{ targets | length }} target{{ 's' if targets | length > 1 }} changed**
 
-{% elif changed | length <= max_diffs %}
+| Target | Region | Change | Used | Full |
+|---|---|--:|--:|--:|
 {% for target in changed %}
-### {{ target_name(target) | trim }}
-
-{{ target_diff(target) }}
+{% set alerted = target.alerts | map(attribute='region') | list %}
+{% for region in target.regions %}
+| {% if loop.first %}**{{ target_name(target) | trim }}**{% endif %} | {{ region.name }}{% if region.name in alerted %} :warning:{% endif %} | {{ region | colored_delta }} | {{ "{:,}".format(region.used_size) }} B | {% if region.limit_size %}{{ "%.1f" | format(region.utilization_pct) }}%{% endif %} |
 {% endfor %}
+{% endfor %}
+
 {% else %}
-**{{ changed | length }} of {{ targets | length }} targets changed**
-
-{{ region_table(changed[:max_rows]) }}
-{% if changed | length > max_rows %}
-<details><summary>{{ changed | length - max_rows }} more changed targets</summary>
-
-{{ region_table(changed[max_rows:]) }}
-</details>
-
-{% endif %}
-<details><summary>Before and after{% if changed | length > max_rows %} for the first {{ max_rows }} targets{% endif %}</summary>
-
-{% for target in changed[:max_rows] %}
-**{{ target.name }}**
-
-{{ target_diff(target) }}
-{% endfor %}
-</details>
+No memory changes.
 
 {% endif %}
 {% if unchanged %}
-<details><summary>{{ unchanged | length }} target{{ 's' if unchanged | length > 1 }} unchanged</summary>
+Unchanged: {% for target in unchanged %}{{ target_name(target) | trim }}{% if not loop.last %}, {% endif %}{% endfor %}
 
-{% for target in unchanged %}{{ target_name(target) | trim }}{% if not loop.last %}, {% endif %}{% endfor %}
 
+{% endif %}
+{% if changed | selectattr('sections') | list %}
+<details><summary>Section changes</summary>
+
+{% for target in changed if target.sections %}
+- **{{ target.name }}**: {% for section in target.sections %}{{ section.region }} `{{ section.name }}` {{ section.delta_str }} B{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endfor %}
 
 </details>
 {% endif %}

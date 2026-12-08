@@ -104,38 +104,27 @@ def _render_targets(*targets):
     return render_jinja2_template(str(DEFAULT_TEMPLATE), context)
 
 
-def test_few_changed_targets_are_diff_blocks():
-    """Each target's block has its own regions as columns."""
+def test_every_changed_region_is_a_table_row():
+    """Targets with different regions share one table; growth is red and
+    shrinkage green, and unchanged targets are named."""
     comment = _render_targets(
         _target('a', ('FLASH', 1_000, 1_024, 4_096), ('CCM', 512, 500, 0)),
         _target('b'))
-    assert ('```diff\n'
-            '             FLASH    CCM\n'
-            '- 1,000 B (24.41%)  512 B\n'
-            '+ 1,024 B (25.00%)  500 B\n'
-            '             +24 B  -12 B\n'
-            '```') in comment
-    assert '| Target |' not in comment
-    assert '1 target unchanged' in comment
+    assert '**1 of 2 targets changed**' in comment
+    assert (r'| **a** | FLASH | $\color{#e5534b}{\textsf{+24 B}}$ | 1,024 B | 25.0% |'
+            '\n'
+            r'|  | CCM | $\color{#2da44e}{\textsf{-12 B}}$ | 500 B |  |') in comment
+    assert 'Unchanged: b' in comment
 
 
-def test_many_changed_targets_are_one_table():
-    """The largest changes are visible, the rest collapsed, none dropped."""
+def test_no_target_is_hidden():
+    """All targets are in the visible table, the largest change first."""
     comment = _render_targets(*(
-        _target(f't{i:02}', (f'R{i}', 1_000, 1_000 + i, 4_000)) for i in range(1, 13)))
-    visible, collapsed = comment.split('<details>', 1)
-    assert '**12 of 12 targets changed**' in visible
-    assert '| **t12** | R12 | +12 B | 1,012 B | 25.3% |' in visible
-    assert visible.index('t12') < visible.index('t03')
-    assert '**t02**' not in visible
-    assert '2 more changed targets' in collapsed and '**t01**' in collapsed
-    assert comment.count('```diff') == 10
-
-
-def test_wide_diffs_wrap():
-    """A fourth region starts a second group of columns."""
-    comment = _render_targets(_target('a', *((f'R{i}', 1, 2, 0) for i in range(4))))
-    assert comment.count('\n- ') == 2
+        _target(f't{i:02}', (f'R{i}', 1_000, 1_000 + i, 4_000)) for i in range(1, 51)))
+    assert '<details>' not in comment
+    rows = [line for line in comment.splitlines() if line.startswith('| **')]
+    assert len(rows) == 50
+    assert rows[0].startswith('| **t50**') and rows[-1].startswith('| **t01**')
 
 
 def test_no_changes():
