@@ -54,6 +54,25 @@ class TestCompareSymbols:
         assert [s['source_file'] for s in changes.removed] == ['a.c']
         assert not changes.added and not changes.modified and not changes.moved
 
+    @pytest.mark.parametrize('name', ['init', 'table.1'])
+    def test_changed_duplicates_are_paired_by_file(self, name):
+        """b.c's symbol takes over the address order of the removed one in a.c."""
+        new_name = name.replace('.1', '.2')
+        changes = compare_symbols(
+            [_symbol(name, 0, 10), _symbol(name, 100, 50, source_file='b.c')],
+            [_symbol(new_name, 90, 50, source_file='b.c')])
+        assert [(s['source_file'], s['size']) for s in changes.removed] == [('a.c', 10)]
+        assert [(s['source_file'], s['old']) for s in changes.moved] == [
+            ('b.c', {'address': 100})]
+        assert not changes.added and not changes.modified
+
+    def test_symbol_in_another_file_is_still_paired(self):
+        """Moving a function to another file is no removal."""
+        changes = compare_symbols(
+            [_symbol('f', 0, 10)], [_symbol('f', 0, 10, source_file='b.c')])
+        assert [s['old'] for s in changes.moved] == [{'source_file': 'a.c'}]
+        assert not changes.added and not changes.removed
+
     def test_another_section_is_removed_and_added(self):
         """Moving a function to RAM changes both regions."""
         changes = compare_symbols(

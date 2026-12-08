@@ -7,7 +7,7 @@ in step.
 
 import json
 import re
-from collections import defaultdict
+from collections import defaultdict, deque
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 Symbol = Dict[str, Any]
@@ -89,6 +89,29 @@ def _unmatched(old: List[Symbol], new: List[Symbol]) -> Tuple[List[Symbol], List
     return [s for symbols in old_by_identity.values() for s in symbols], new_left
 
 
+def _order_for_pairing(old: List[Symbol],
+                       new: List[Symbol]) -> Tuple[List[Symbol], List[Symbol]]:
+    """Reorder two sorted lists so that symbols of the same source file pair up.
+
+    Static symbols of different files can share a name. Symbols without a
+    counterpart in their file follow in their original order, so one that
+    went to another file is still paired.
+    """
+    new_by_file = defaultdict(deque)
+    for symbol in new:
+        new_by_file[symbol['source_file']].append(symbol)
+    paired_old, paired_new, old_left = [], [], []
+    for symbol in old:
+        same_file = new_by_file.get(symbol['source_file'])
+        if same_file:
+            paired_old.append(symbol)
+            paired_new.append(same_file.popleft())
+        else:
+            old_left.append(symbol)
+    paired_ids = {id(s) for s in paired_new}
+    return paired_old + old_left, paired_new + [s for s in new if id(s) not in paired_ids]
+
+
 def _with_old(new: Symbol, old: Symbol, fields: List[str]) -> Symbol:
     return {**new, 'old': {field: old.get(field) for field in fields}}
 
@@ -147,6 +170,7 @@ def _rematch_volatile_names(changes: SymbolChanges) -> None:
         old_left, new_left = _unmatched(removed[name], added[name])
         old_left.sort(key=_by_section_and_size)
         new_left.sort(key=_by_section_and_size)
+        old_left, new_left = _order_for_pairing(old_left, new_left)
         pairs = min(len(old_left), len(new_left))
         unpaired = [(old, new) for old, new in zip(old_left, new_left)
                     if not _classify_pair(old, new, changes)]
@@ -165,7 +189,8 @@ def compare_symbols(old_symbols: List[Symbol], new_symbols: List[Symbol]) -> Sym
     """Compare the symbols of two reports.
 
     Symbols are matched by name. Of several with one name, those that did not
-    change are matched first and the rest in order of address.
+    change are matched first, then those in the same source file, and the
+    rest in order of address.
     """
     old_by_name, new_by_name = defaultdict(list), defaultdict(list)
     for symbol in _prepare_symbols(old_symbols):
@@ -178,6 +203,7 @@ def compare_symbols(old_symbols: List[Symbol], new_symbols: List[Symbol]) -> Sym
         old_left, new_left = _unmatched(old_by_name.get(name, []), new_by_name.get(name, []))
         old_left.sort(key=_by_address)
         new_left.sort(key=_by_address)
+        old_left, new_left = _order_for_pairing(old_left, new_left)
         for old, new in zip(old_left, new_left):
             if not _classify_pair(old, new, changes):
                 changes.removed.append(old)
