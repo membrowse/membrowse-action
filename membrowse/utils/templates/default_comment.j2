@@ -1,43 +1,75 @@
-{% if has_alerts %}
-> :warning: **Memory limits exceeded** - see details below
+{# Up to max_diffs changed targets are shown as diff blocks; more become one
+   table of max_rows targets, with the rest and the diff blocks collapsed. #}
+{% set max_diffs = 3 %}
+{% set max_rows = 10 %}
+{% set changed = targets | selectattr('has_changes') | list | by_impact %}
+{% set unchanged = targets | rejectattr('has_changes') | rejectattr('has_alerts') | list %}
+{% macro target_name(target) %}
+{% if target.comparison_url %}[{{ target.name }}]({{ target.comparison_url }}){% else %}{{ target.name }}{% endif %}
+{% endmacro %}
+{% macro target_diff(target) %}
+```diff
+{{ target.regions | memory_diff }}
+```
+{% for region in target.regions if target.sections_by_region.get(region.name) %}
+{% if loop.first %}<sub>{% endif %}{{ region.name }}: {% for section in target.sections_by_region[region.name] %}`{{ section.name }}` {{ section.delta_str }} B{% if not loop.last %}, {% endif %}{% endfor %}{% if loop.last %}</sub>{% else %} &middot; {% endif %}
+{% endfor %}
 
-{% endif %}
-{% for target in targets %}
-{% if target.has_changes or target.has_alerts %}
-### {% if target.comparison_url %}[{{ target.name }}]({{ target.comparison_url }}){% else %}{{ target.name }}{% endif %}
-
+{% endmacro %}
+{% macro region_table(rows) %}
+| Target | Region | Change | Used | Full |
+|---|---|--:|--:|--:|
+{% for target in rows %}
+{% set alerted = target.alerts | map(attribute='region') | list %}
 {% for region in target.regions %}
-{% set region_sections = target.sections_by_region.get(region.name, []) %}
-  - **{{ region.name }}**: {% if region_sections %}{% for section in region_sections %}{{ section.name }} {{ section.delta_str }} B{% if not loop.last %}, {% endif %}{% endfor %} ({{ region.delta_pct_str }}{% if region.limit_size > 0 %}, {{ "{:,}".format(region.used_size) }} B / {{ "{:,}".format(region.limit_size) }} B, total: {{ region.utilization_pct | round | int }}% used{% else %}, {{ "{:,}".format(region.used_size) }} B{% endif %}){% else %}{{ region.delta_str }} B ({{ region.delta_pct_str }}{% if region.limit_size > 0 %}, {{ "{:,}".format(region.used_size) }} B / {{ "{:,}".format(region.limit_size) }} B, total: {{ region.utilization_pct | round | int }}% used{% else %}, {{ "{:,}".format(region.used_size) }} B{% endif %}){% endif %}
-
+| {% if loop.first %}**{{ target_name(target) | trim }}**{% endif %} | {{ region.name }}{% if region.name in alerted %} :warning:{% endif %} | {{ region.delta_str }} B | {{ "{:,}".format(region.used_size) }} B | {% if region.limit_size %}{{ "%.1f" | format(region.utilization_pct) }}%{% endif %} |
 {% endfor %}
-{% if target.has_alerts %}
-
-**Limits exceeded:**
-{% set ns = namespace(current_budget='') %}
-{% for alert in target.alerts %}
-{% if ns.current_budget != alert.budget_name %}
-{% set ns.current_budget = alert.budget_name %}
-  - **{{ alert.budget_name }}**:
-{% endif %}
-    - {{ alert.region }}: {% if alert.is_growth %}+{{ "{:,}".format(alert.usage) }} B growth{% else %}{{ "{:,}".format(alert.usage) }} B{% endif %} (limit {{ "{:,}".format(alert.limit) }} B, exceeded by {{ "{:,}".format(alert.exceeded) }} B)
 {% endfor %}
-
-{% endif %}
-{% endif %}
-{% endfor %}
-{% set targets_without_changes = [] %}
+{% endmacro %}
+{% if has_alerts %}
+> :warning: **Memory limits exceeded**
 {% for target in targets %}
-{% if not target.has_changes and not target.has_alerts %}
-{% set _ = targets_without_changes.append(target) %}
-{% endif %}
+{% for alert in target.alerts %}
+> - **{{ target_name(target) | trim }}** {{ alert.region }}: {% if alert.is_growth %}+{{ "{:,}".format(alert.usage) }} B growth{% else %}{{ "{:,}".format(alert.usage) }} B{% endif %} (limit {{ "{:,}".format(alert.limit) }} B, exceeded by {{ "{:,}".format(alert.exceeded) }} B) &middot; *{{ alert.budget_name }}*
 {% endfor %}
-{% if targets_without_changes %}
+{% endfor %}
 
-*No memory changes detected for:*
-{% for target in targets_without_changes %}
-{% if target.comparison_url %}- [{{ target.name }}]({{ target.comparison_url }})
-{% else %}- {{ target.name }}
 {% endif %}
+{% if not changed %}
+No memory changes.
+
+{% elif changed | length <= max_diffs %}
+{% for target in changed %}
+### {{ target_name(target) | trim }}
+
+{{ target_diff(target) }}
 {% endfor %}
+{% else %}
+**{{ changed | length }} of {{ targets | length }} targets changed**
+
+{{ region_table(changed[:max_rows]) }}
+{% if changed | length > max_rows %}
+<details><summary>{{ changed | length - max_rows }} more changed targets</summary>
+
+{{ region_table(changed[max_rows:]) }}
+</details>
+
+{% endif %}
+<details><summary>Before and after{% if changed | length > max_rows %} for the first {{ max_rows }} targets{% endif %}</summary>
+
+{% for target in changed[:max_rows] %}
+**{{ target.name }}**
+
+{{ target_diff(target) }}
+{% endfor %}
+</details>
+
+{% endif %}
+{% if unchanged %}
+<details><summary>{{ unchanged | length }} target{{ 's' if unchanged | length > 1 }} unchanged</summary>
+
+{% for target in unchanged %}{{ target_name(target) | trim }}{% if not loop.last %}, {% endif %}{% endfor %}
+
+
+</details>
 {% endif %}

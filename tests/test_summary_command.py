@@ -79,7 +79,6 @@ def test_comment_words_limits():
          'exceeded_by': {'sram': 512}},
     ])
     assert 'Memory limits exceeded' in comment and 'Budget alerts' not in comment
-    assert '**Limits exceeded:**' in comment
     assert 'flash: 38,084 B (limit 36,000 B, exceeded by 2,084 B)' in comment
     assert 'sram: +1,024 B growth (limit 512 B, exceeded by 512 B)' in comment
 
@@ -89,5 +88,56 @@ def test_comment_words_feature_budgets_as_usage():
     comment = _render([{'budget_name': 'ram', 'exceeded_regions': ['RAM'],
                         'current_usage': {'RAM': 5_000}, 'limits': {'RAM': 4_096},
                         'exceeded_by': {'RAM': 904}}])
-    assert '- **ram**:' in comment
+    assert '*ram*' in comment
     assert 'RAM: 5,000 B (limit 4,096 B, exceeded by 904 B)' in comment
+
+
+def _target(name, *regions):
+    """A summary target whose regions are (name, old used, used, limit)."""
+    return {'target_name': name, 'changes_summary': {'changes': {'regions': {'modified': [
+        {'name': region, 'used_size': used, 'limit_size': limit, 'old': {'used_size': old}}
+        for region, old, used, limit in regions]}}}}
+
+
+def _render_targets(*targets):
+    context = build_summary_template_context({'data': {'targets': list(targets)}})
+    return render_jinja2_template(str(DEFAULT_TEMPLATE), context)
+
+
+def test_few_changed_targets_are_diff_blocks():
+    """Each target's block has its own regions as columns."""
+    comment = _render_targets(
+        _target('a', ('FLASH', 1_000, 1_024, 4_096), ('CCM', 512, 500, 0)),
+        _target('b'))
+    assert ('```diff\n'
+            '             FLASH    CCM\n'
+            '- 1,000 B (24.41%)  512 B\n'
+            '+ 1,024 B (25.00%)  500 B\n'
+            '             +24 B  -12 B\n'
+            '```') in comment
+    assert '| Target |' not in comment
+    assert '1 target unchanged' in comment
+
+
+def test_many_changed_targets_are_one_table():
+    """The largest changes are visible, the rest collapsed, none dropped."""
+    comment = _render_targets(*(
+        _target(f't{i:02}', (f'R{i}', 1_000, 1_000 + i, 4_000)) for i in range(1, 13)))
+    visible, collapsed = comment.split('<details>', 1)
+    assert '**12 of 12 targets changed**' in visible
+    assert '| **t12** | R12 | +12 B | 1,012 B | 25.3% |' in visible
+    assert visible.index('t12') < visible.index('t03')
+    assert '**t02**' not in visible
+    assert '2 more changed targets' in collapsed and '**t01**' in collapsed
+    assert comment.count('```diff') == 10
+
+
+def test_wide_diffs_wrap():
+    """A fourth region starts a second group of columns."""
+    comment = _render_targets(_target('a', *((f'R{i}', 1, 2, 0) for i in range(4))))
+    assert comment.count('\n- ') == 2
+
+
+def test_no_changes():
+    """Unchanged targets alone say so."""
+    assert 'No memory changes.' in _render_targets(_target('a'), _target('b'))

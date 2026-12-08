@@ -199,6 +199,52 @@ def summarize_file_changes(targets: list[dict]) -> list[dict]:
     return rows
 
 
+# ── Template filters ────────────────────────────────────────────────
+
+# Regions side by side in one diff; more would scroll sideways in a PR comment.
+_DIFF_COLUMNS = 3
+
+
+def _usage_str(used_size: int, limit_size: int) -> str:
+    """A region's usage for a diff line: 1,024 B (25.00%)."""
+    if limit_size > 0:
+        return f"{used_size:,} B ({used_size / limit_size * 100:.2f}%)"
+    return f"{used_size:,} B"
+
+
+def memory_diff(regions: list[dict]) -> str:
+    """The content of a ```diff block for a target's changed regions
+    (``enrich_regions``): a column per region, with its usage before (the red
+    '-' line) and after (the green '+' line) and its change below."""
+    lines = []
+    for start in range(0, len(regions), _DIFF_COLUMNS):
+        columns = []
+        for region in regions[start:start + _DIFF_COLUMNS]:
+            limit = region.get('limit_size') or 0
+            old_limit = region['old'].get('limit_size') or limit
+            columns.append((
+                region.get('name', 'Unknown'),
+                _usage_str(region['old']['used_size'], old_limit),
+                _usage_str(region['used_size'], limit),
+                f"{region['delta_str']} B",
+            ))
+        widths = [max(map(len, column)) for column in columns]
+        if lines:
+            lines.append('')
+        for marker, cells in zip(' -+ ', zip(*columns)):
+            lines.append(f"{marker} " + '  '.join(
+                cell.rjust(width) for cell, width in zip(cells, widths)))
+    return '\n'.join(lines)
+
+
+def by_impact(targets: list[dict]) -> list[dict]:
+    """Targets over a limit first, then by their largest region change."""
+    def key(target: dict) -> tuple:
+        largest = max((abs(region['delta']) for region in target['regions']), default=0)
+        return (not target['has_alerts'], -largest, target['name'])
+    return sorted(targets, key=key)
+
+
 def render_jinja2_template(template_path: str, context: dict) -> str:
     """Load and render a Jinja2 template.
 
@@ -216,6 +262,7 @@ def render_jinja2_template(template_path: str, context: dict) -> str:
         trim_blocks=True,
         lstrip_blocks=True,
     )
+    env.filters.update(memory_diff=memory_diff, by_impact=by_impact)
     template = env.get_template(template_file.name)
     return template.render(**context)
 
