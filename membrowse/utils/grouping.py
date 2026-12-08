@@ -2,7 +2,7 @@
 
 import posixpath
 from collections import Counter, defaultdict
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from ..analysis.paths import case_insensitive, to_posix
 
@@ -11,6 +11,7 @@ GROUP_BY_FILE = 'file'
 GROUP_BY_CHOICES = (GROUP_BY_LIBRARY, GROUP_BY_FILE)
 
 UNKNOWN = '(unknown)'
+LTO = '(LTO)'
 
 
 def default_group_by(symbols: List[Dict[str, Any]]) -> str:
@@ -81,10 +82,84 @@ def with_distinct_source_files(report: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def without_source_paths(report: Dict[str, Any]) -> Dict[str, Any]:
-    """Return the report without the display-only source_path of symbols."""
+    """Return the report as it is uploaded, without the symbols' source_path."""
+    if not any('source_path' in s for s in report.get('symbols', [])):
+        return report
     return {**report, 'symbols': [
         {key: value for key, value in s.items() if key != 'source_path'}
-        for s in report.get('symbols', [])]}
+        for s in report['symbols']]}
+
+
+def _tail_key(path: str, depth: int) -> str:
+    return '/'.join(_path_key(to_posix(path)).split('/')[-depth:])
+
+
+def _shared_names(old: Iterable[str], new: Iterable[str]) -> Dict[str, str]:
+    """Name the paths of two reports so that one file has one name in both.
+
+    Builds in different directories record different paths, so a path is
+    named by its base name. Where a report has several of a name, both use as
+    many parent directories as it takes to tell them apart.
+    """
+    sides: Dict[str, Tuple[set, set]] = defaultdict(lambda: (set(), set()))
+    for side, paths in enumerate((old, new)):
+        for path in paths:
+            sides[_tail_key(path, 1)][side].add(path)
+
+    names, shown = {}, {}
+    for paths in sides.values():
+        depth = 1
+        while any(len({_tail_key(p, depth) for p in side}) < len({_path_key(p) for p in side})
+                  for side in paths):
+            depth += 1
+        for path in sorted(paths[1]) + sorted(paths[0]):
+            tail = '/'.join(to_posix(path).split('/')[-depth:])
+            names[path] = shown.setdefault(_tail_key(path, depth), tail)
+    return names
+
+
+def is_lto_object(path: str) -> bool:
+    """Whether path is a temporary object of GCC's link-time optimization."""
+    return path.endswith('.ltrans.o')
+
+
+def shared_source_names(old: List[Dict[str, Any]],
+                        new: List[Dict[str, Any]]) -> Dict[str, str]:
+    """Map source_path to a name that matches up between two reports.
+
+    Has only the files whose source_file stands for several files. A report
+    without source_path cannot tell them apart, so they then stay one name.
+    """
+    paths: Dict[str, Tuple[set, set]] = defaultdict(lambda: (set(), set()))
+    without_path = set()
+    for side, symbols in enumerate((old, new)):
+        for symbol in symbols:
+            if symbol.get('source_path'):
+                paths[symbol['source_file']][side].add(symbol['source_path'])
+            else:
+                without_path.add(symbol.get('source_file'))
+    names = {}
+    for source_file, sides in paths.items():
+        if source_file not in without_path and any(
+                len({_path_key(p) for p in side}) > 1 for side in sides):
+            names.update(_shared_names(*sides))
+    return names
+
+
+def name_libraries(old: List[Dict[str, Any]], new: List[Dict[str, Any]]) -> None:
+    """Set archive of two reports' symbols to library names that match up.
+
+    Objects that were linked directly count as libraries.
+    """
+    def library(symbol: Dict[str, Any]) -> str:
+        return symbol.get('archive') or symbol.get('object_file') or ''
+
+    names = _shared_names(*({library(s) for s in symbols if library(s)}
+                            for symbols in (old, new)))
+    for symbol in old + new:
+        path = library(symbol)
+        # Their names are random and the code in them varies
+        symbol['archive'] = LTO if is_lto_object(path) else names.get(path, '')
 
 
 class RegionGrouper:  # pylint: disable=too-few-public-methods
@@ -123,7 +198,7 @@ class RegionGrouper:  # pylint: disable=too-few-public-methods
                 covered_to = end
         return groups
 
-    def region_groups(self, region: Dict[str, Any]) -> Dict[str, int]:
+    def region_totals(self, region: Dict[str, Any]) -> Counter:
         """Bytes per group in a region, without the bytes no symbol covers.
 
         Sections are matched by name: initialized data is listed in the
@@ -134,6 +209,11 @@ class RegionGrouper:  # pylint: disable=too-few-public-methods
         names = {s.get('name') for s in region.get('sections', []) if s.get('size', 0) > 0}
         for name in names:
             groups.update(self._sections.get(name, {}))
+        return groups
+
+    def region_groups(self, region: Dict[str, Any]) -> Dict[str, int]:
+        """region_totals() with libraries named for display."""
+        groups = self.region_totals(region)
         if self.group_by == GROUP_BY_FILE:
             return dict(groups)
         names = distinct_names(groups)

@@ -30,6 +30,12 @@ membrowse report firmware.elf "linker.ld" --json
 # Split each region's usage by library (the default with a map file) or source file
 membrowse report firmware.elf "linker.ld" --map-file firmware.map --group-by library
 
+# Show what changed since a report saved with --json-file
+membrowse report firmware.elf "linker.ld" --compare before.json
+
+# The same for two saved reports
+membrowse compare old.json new.json
+
 # Save JSON to file
 membrowse report firmware.elf "linker.ld" --json > report.json
 

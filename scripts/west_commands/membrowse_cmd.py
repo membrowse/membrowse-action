@@ -25,6 +25,8 @@ Other options are passed on to 'membrowse report', for example:
   --all-symbols       show all symbols, not only the largest
   --json              print the report as JSON (one image only)
   --json-file PATH    also write the report as JSON (one image only)
+  --compare PATH      show what changed since a report saved with
+                      --json-file (one image only)
   --upload            upload to MemBrowse (needs an account and --api-key)
   --target-name NAME  target to upload to (default: the board target, e.g.
                       nrf52840dk_nrf52840)
@@ -121,10 +123,10 @@ class MemBrowse(WestCommand):
                 for domain in selected]
 
         options = runs[0][1]
-        if len(runs) > 1 and (options.json or options.json_file
+        if len(runs) > 1 and (options.json or options.json_file or options.compare
                               or options.output_raw_response):
             names = ', '.join(domain.name for domain in selected)
-            self.die(f'JSON output is for one image; pick one with --domain: {names}')
+            self.die(f'JSON output and --compare are for one image; pick one with --domain: {names}')
 
         if options.upload:
             source_dir = application_source_dir(Path(default.build_dir))

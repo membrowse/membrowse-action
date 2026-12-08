@@ -12,6 +12,7 @@ import argparse
 from .commands.report import add_report_parser, run_report
 from .commands.onboard import add_onboard_parser, run_onboard
 from .commands.summary import add_summary_parser, run_summary
+from .commands.compare import add_compare_parser, run_compare
 from .commands.metrics import add_metrics_parser, run_metrics
 
 LOG_LEVELS = {
@@ -34,6 +35,7 @@ def create_parser() -> argparse.ArgumentParser:
         epilog="""
 subcommands:
   report    Generate memory footprint report (local or upload mode)
+  compare   Compare two reports saved as JSON
   onboard   Analyze and upload memory footprints across historical commits
   summary   Retrieve memory footprint summary for a commit
   metrics   Attach benchmark metrics to a commit
@@ -44,6 +46,9 @@ examples:
 
   # Local mode - JSON output
   membrowse report firmware.elf "linker.ld" --json
+
+  # Compare the build with a report saved earlier with --json-file
+  membrowse report firmware.elf "linker.ld" --compare before.json
 
   # Upload mode - upload report to MemBrowse platform
   membrowse report firmware.elf "linker.ld" --upload \\
@@ -66,6 +71,7 @@ examples:
 
 For more help on a subcommand:
   membrowse report --help
+  membrowse compare --help
   membrowse onboard --help
   membrowse summary --help
   membrowse metrics --help
@@ -90,6 +96,7 @@ For more help on a subcommand:
 
     # Add subcommand parsers
     add_report_parser(subparsers)
+    add_compare_parser(subparsers)
     add_onboard_parser(subparsers)
     add_summary_parser(subparsers)
     add_metrics_parser(subparsers)
@@ -116,6 +123,8 @@ def main() -> int:
     # Route to appropriate subcommand
     if args.subcommand == 'report':
         return run_report(args)
+    if args.subcommand == 'compare':
+        return run_compare(args)
     if args.subcommand == 'onboard':
         return run_onboard(args)
     if args.subcommand == 'summary':
