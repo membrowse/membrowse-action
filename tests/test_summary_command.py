@@ -150,14 +150,15 @@ def test_no_target_is_hidden():
 def test_summary_prints_on_a_windows_code_page(monkeypatch):
     """The triangles are not in cp1252; the markdown is printed as UTF-8."""
     response = {'success': True, 'data': {'targets': [_target('a', ('FLASH', 1, 2, 0))]}}
-    stdout = io.TextIOWrapper(io.BytesIO(), encoding='cp1252')
+    printed = io.BytesIO()
+    stdout = io.TextIOWrapper(printed, encoding='cp1252')
     monkeypatch.setattr('sys.stdout', stdout)
     args = argparse.Namespace(commit_sha='abc', api_key='k', api_url='http://x',
                               json=False, template=None)
     with mock.patch.object(summary.MemBrowseClient, 'get_summary', return_value=response):
         assert run_summary(args) == 0
     stdout.flush()
-    assert '▲ 1 B' in stdout.buffer.getvalue().decode('utf-8')
+    assert '▲ 1 B' in printed.getvalue().decode('utf-8')
 
 
 def test_no_changes():
