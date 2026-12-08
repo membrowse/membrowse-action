@@ -457,7 +457,7 @@ class TestFormatReportHumanReadable:  # pylint: disable=too-few-public-methods
 
         # Should contain all sections
         assert 'ELF Metadata' in output
-        assert 'Top 20 Largest Symbols' in output
+        assert 'Top 10 Largest Symbols in FLASH' in output
 
         # Should contain data
         assert 'firmware.elf' in output

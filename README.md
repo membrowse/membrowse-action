@@ -101,27 +101,46 @@ ELF Metadata: build/firmware.elf  |  Arch: ARM  |  Machine: EM_ARM  |  Toolchain
 
 Region               Address Range                                Size                Used                Free  Utilization
 --------------------------------------------------------------------------------------------------------------------------------------------
-FLASH                0x08000000-0x08100000             1,048,576 bytes       365,192 bytes       683,384 bytes  [██████░░░░░░░░░░░░░░] 34.8%
+FLASH                0x08000000-0x08100000             1,048,576 bytes       365,244 bytes       683,332 bytes  [██████░░░░░░░░░░░░░░] 34.8%
   └─ FLASH_START     0x08000000-0x08004000                16,384 bytes        14,708 bytes         1,676 bytes  [█████████████████░░░] 89.8%
      • .isr_vector              392 bytes
      • .isr_extratext        14,316 bytes
-  └─ FLASH_TEXT      0x08020000-0x08100000               917,504 bytes       350,484 bytes       567,020 bytes  [███████░░░░░░░░░░░░░] 38.2%
+  └─ FLASH_FS        0x08004000-0x08020000               114,688 bytes             0 bytes       114,688 bytes  [░░░░░░░░░░░░░░░░░░░░] 0.0%
+  └─ FLASH_TEXT      0x08020000-0x08100000               917,504 bytes       350,536 bytes       566,968 bytes  [███████░░░░░░░░░░░░░] 38.2%
      • .text                350,476 bytes
+     • .ARM                       8 bytes
+     • .data                     52 bytes
+CCMRAM               0x10000000-0x10010000                65,536 bytes             0 bytes        65,536 bytes  [░░░░░░░░░░░░░░░░░░░░] 0.0%
 RAM                  0x20000000-0x20020000               131,072 bytes        26,960 bytes       104,112 bytes  [████░░░░░░░░░░░░░░░░] 20.6%
-  • .bss                     8,476 bytes
-  • .heap                   16,384 bytes
-  • .stack                   2,048 bytes
+  • .data                     52 bytes
+  • .bss                   8,476 bytes
+  • .heap                 16,384 bytes
+  • .stack                 2,048 bytes
 
-Top 20 Largest Symbols
-======================
+FLASH_TEXT by file
+==================
+
+File                                                                       Size   Of used
+-----------------------------------------------------------------------------------------
+lfs2.c                                                             14,034 bytes      4.0%
+frozen_content.c                                                   13,434 bytes      3.8%
+compile.c                                                          12,646 bytes      3.6%
+qstr.c                                                             10,736 bytes      3.1%
+...
+(264 more)                                                        214,480 bytes     61.2%
+(no symbol)                                                        23,093 bytes      6.6%
+
+Top 10 Largest Symbols in FLASH_TEXT
+====================================
 
 Name                                     Address                    Size  Type       Section              Source
---------------------------------------------------------------------------------------------------------------------------------------------
-usb_device                               0x20000a30          5,444 bytes  OBJECT     .bss                 usb.c
+----------------------------------------------------------------------------------------------------------------------------------------
 mp_qstr_const_pool                       0x08062b70          4,692 bytes  OBJECT     .text                qstr.c
 mp_execute_bytecode                      0x080392f9          4,208 bytes  FUNC       .text                vm.c
 ...
 ```
+
+Pass the linker's map file (`--map-file firmware.map`) to see usage by library instead of by source file.
 
 See the [CLI reference](https://docs.membrowse.com) for JSON output, symbol filtering, uploading and historical onboarding.
 

@@ -11,6 +11,7 @@ from typing import Dict, Any, List, Optional
 from ..utils.git import detect_git_metadata, detect_github_metadata, get_ancestry
 from ..utils.budget_alerts import iter_budget_alerts
 from ..utils.formatter import format_report_human_readable
+from ..utils.grouping import GROUP_BY_CHOICES
 from ..utils.github import is_pull_request_event
 from ..linker.parser import LinkerScriptParser
 from ..core.generator import ReportGenerator
@@ -305,7 +306,10 @@ examples:
   # Local mode - human-readable output (default)
   membrowse report firmware.elf "linker.ld"
 
-  # Show all symbols instead of top 20
+  # Show which libraries use each region (needs the linker's map file)
+  membrowse report firmware.elf "linker.ld" --map-file firmware.map
+
+  # Show all symbols instead of the largest of each region
   membrowse report firmware.elf "linker.ld" --all-symbols
 
   # Output as JSON
@@ -517,7 +521,16 @@ examples:
     output_group.add_argument(
         '--all-symbols',
         action='store_true',
-        help='Display all symbols instead of just top 20 (human-readable mode only)'
+        help='Display all symbols and groups instead of the largest of each '
+             'region (human-readable mode only)'
+    )
+    output_group.add_argument(
+        '--group-by',
+        choices=GROUP_BY_CHOICES,
+        default=None,
+        help='Split each region\'s usage by library or by source file '
+             '(human-readable mode only). Default: library with --map-file, '
+             'which is where library names come from, else file.'
     )
     output_group.add_argument(
         '--ld-include-dir',
@@ -1244,7 +1257,9 @@ def run_report(args: argparse.Namespace) -> int:
             print(json.dumps(report, indent=2))
         else:
             show_all_symbols = getattr(args, 'all_symbols', False)
-            print(format_report_human_readable(report, show_all_symbols=show_all_symbols))
+            print(format_report_human_readable(
+                report, show_all_symbols=show_all_symbols,
+                group_by=getattr(args, 'group_by', None)))
         return 0
 
     # Build commit_info dict in metadata['git'] format
