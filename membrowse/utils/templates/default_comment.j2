@@ -33,13 +33,3 @@ Unchanged: {% for target in unchanged %}{{ target_name(target) | trim }}{% if no
 
 
 {% endif %}
-{% if changed | selectattr('sections') | list %}
-<details><summary>Section changes</summary>
-
-{% for target in changed if target.sections %}
-- **{{ target.name }}**: {% for section in target.sections %}{{ section.region }} `{{ section.name }}` {{ section.delta_str }} B{% if not loop.last %}, {% endif %}{% endfor %}
-
-{% endfor %}
-
-</details>
-{% endif %}

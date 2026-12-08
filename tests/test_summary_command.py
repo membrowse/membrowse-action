@@ -127,11 +127,11 @@ def test_used_size_unit(size, text):
 
 @pytest.mark.parametrize('used, text', [
     (899, '89.9%'),
-    (900, r'$`\color{#bf8700}{\textsf{90.0\%}}`$'),
-    (949, r'$`\color{#bf8700}{\textsf{94.9\%}}`$'),
-    (950, r'$`\color{#e5534b}{\textsf{95.0\%}}`$'),
-    (1_100, r'$`\color{#e5534b}{\textsf{110.0\%}}`$')])
-def test_nearly_full_regions_are_colored(used, text):
+    (900, ':yellow_circle: 90.0%'),
+    (949, ':yellow_circle: 94.9%'),
+    (950, ':red_circle: 95.0%'),
+    (1_100, ':red_circle: 110.0%')])
+def test_nearly_full_regions_are_marked(used, text):
     """Yellow from 90% of the limit, red from 95%."""
     assert f'| {text} |' in _render_targets(_target('a', ('FLASH', 1, used, 1_000)))
 

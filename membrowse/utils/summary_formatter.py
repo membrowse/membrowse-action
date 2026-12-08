@@ -203,14 +203,12 @@ def summarize_file_changes(targets: list[dict]) -> list[dict]:
 
 # Readable on GitHub's light and dark backgrounds.
 _GREEN = '#2da44e'
-_YELLOW = '#bf8700'
 _RED = '#e5534b'
 
 
 def _colored(text: str, color: str) -> str:
     """Text in a color. GitHub removes styles from comments, so it is a math
-    expression; the backticks keep Markdown from changing the TeX escapes."""
-    text = text.replace('%', r'\%')
+    expression; the backticks keep Markdown from changing the TeX."""
     return rf"$`\color{{{color}}}{{\textsf{{{text}}}}}`$"
 
 
@@ -228,22 +226,22 @@ def size_str(size: int) -> str:
     return f"{size / 1024 ** 2:.2f} MB"
 
 
-# How full a region is, in percent, when it is colored as close to its limit.
+# How full a region is, in percent, when it is marked as close to its limit.
 _NEARLY_FULL = 90
 _ALMOST_NO_SPACE = 95
 
 
 def utilization(region: dict) -> str:
-    """How full a region is, in yellow or red when close to its limit; empty
-    without a limit."""
+    """How full a region is, marked yellow or red when close to its limit;
+    empty without a limit. Shortcodes, since not every console prints emoji."""
     if not region.get('limit_size'):
         return ''
     percent = region['utilization_pct']
     text = f"{percent:.1f}%"
     if percent >= _ALMOST_NO_SPACE:
-        return _colored(text, _RED)
+        return f":red_circle: {text}"
     if percent >= _NEARLY_FULL:
-        return _colored(text, _YELLOW)
+        return f":yellow_circle: {text}"
     return text
 
 
