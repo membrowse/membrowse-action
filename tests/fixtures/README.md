@@ -70,9 +70,14 @@ brew install git-lfs
 # Initialize Git LFS in your repository
 git lfs install
 
+# Include the fixtures, which .lfsconfig excludes by default (once per clone)
+git config lfs.fetchexclude ""
+
 # Pull LFS objects
 git lfs pull
 ```
+
+The default keeps clones of users who do not run the tests small, such as `west update` in a Zephyr workspace.
 
 ### Verifying LFS Files
 
@@ -88,7 +93,7 @@ file tests/fixtures/micropython/stm32/firmware.elf
 # Should output: "ELF 32-bit LSB executable, ARM..."
 ```
 
-If files appear to be small text files (~130 bytes), they're LFS pointer files. Run `git lfs pull` to download the actual binaries.
+If files appear to be small text files (~130 bytes), they're LFS pointer files. Run `git config lfs.fetchexclude ""` and `git lfs pull` to download the actual binaries.
 
 ## Test Coverage
 

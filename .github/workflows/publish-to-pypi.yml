@@ -29,7 +29,7 @@ jobs:
           lfs: true
 
       - name: Checkout LFS objects
-        run: git lfs pull
+        run: git -c lfs.fetchexclude= lfs pull  # .lfsconfig excludes them
 
       - name: Set up Python
         uses: actions/setup-python@v5
