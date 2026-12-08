@@ -316,6 +316,24 @@ Linker script and memory map
             resolver.resolve(0x080000ad), ('libapp.a', 'main.o'))
 
 
+class TestMapFileParserLto(unittest.TestCase):
+    """Objects of link-time optimization."""
+
+    def test_lto_object_names_do_not_depend_on_the_link(self):
+        """GCC puts LTO objects in a temporary directory under a random name."""
+        for path, expected in (
+                ('/tmp/ccHRHnTH.ltrans0.ltrans.o', 'ltrans0.ltrans.o'),
+                ('/tmp/ccrx1N13.ltrans12.ltrans.o', 'ltrans12.ltrans.o'),
+                ('C:\\Users\\me\\Temp\\ccHRHnTH.ltrans0.ltrans.o', 'ltrans0.ltrans.o'),
+                # -save-temps names them after the output file
+                ('build/fw.elf.ltrans0.ltrans.o', 'build/fw.elf.ltrans0.ltrans.o')):
+            with self.subTest(path=path):
+                ranges = MapFileParser().parse(
+                    f'.text           0x08000000       0x10\n'
+                    f' .text          0x08000000       0x10 {path}\n')
+                self.assertEqual(ranges, [(0x08000000, 0x08000010, '', expected)])
+
+
 class TestMapFileParserMergeSections(unittest.TestCase):
     """SHF_MERGE input sections (.str1.N, .cstN) in GNU LD maps"""
 
