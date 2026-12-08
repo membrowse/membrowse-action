@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 SHF_ALLOC = elftools.elf.constants.SH_FLAGS.SHF_ALLOC
 SHF_WRITE = elftools.elf.constants.SH_FLAGS.SHF_WRITE
 SHF_EXECINSTR = elftools.elf.constants.SH_FLAGS.SHF_EXECINSTR
+SHF_TLS = elftools.elf.constants.SH_FLAGS.SHF_TLS
 
 SHT_NOBITS = 'SHT_NOBITS'
 
@@ -30,6 +31,9 @@ SECTION_TYPE_UNKNOWN = 'unknown'
 
 
 _IAR_FILL_RE = re.compile(r'^Fill\d+$')
+
+# .comment entry LLD adds, e.g. "Linker: LLD 18.1.3", "Linker: Ubuntu LLD 14.0.0"
+_LLD_COMMENT_RE = re.compile(rb'Linker: [^\x00]*\bLLD\b')
 
 # Toolchain detection patterns, ordered by specificity.
 # More specific compilers are checked first so that e.g. clang wins over
@@ -92,6 +96,46 @@ class SectionAnalyzer:  # pylint: disable=too-few-public-methods
                 return lma if lma != sh_addr else None
         return None
 
+    def _read_comment(self) -> bytes:
+        """Return the contents of the ELF .comment section, b'' if none."""
+        try:
+            comment = self.elffile.get_section_by_name('.comment')
+            return comment.data() if comment else b''
+        except (IOError, OSError, ELFError):
+            return b''
+
+    def _occupied_size(self, section) -> int:
+        """Return the bytes a section takes up at its address.
+
+        This is ``sh_size``, except for zero-initialized thread-local data
+        (.tbss: SHF_TLS and SHT_NOBITS) that no space was reserved for: it
+        only describes what each thread allocates at run time.
+        """
+        if (section['sh_type'] == SHT_NOBITS and section['sh_flags'] & SHF_TLS
+                and not self._is_tbss_reserved(section)):
+            return 0
+        return section['sh_size']
+
+    def _is_tbss_reserved(self, tbss) -> bool:
+        """Whether the linker kept the address range of .tbss free.
+
+        GNU ld does not, LLD does when the linker script has a MEMORY block.
+        A section placed in the range shows that it was not kept. With none
+        there, which also happens when .tbss is last or is followed by
+        alignment padding, the linker decides. It is unknown without a
+        .comment section; the range then counts as reserved, so that usage
+        is not understated.
+        """
+        start, end = tbss['sh_addr'], tbss['sh_addr'] + tbss['sh_size']
+        for section in self.elffile.iter_sections():
+            flags = section['sh_flags']
+            if (flags & SHF_ALLOC and section['sh_size']
+                    and not (flags & SHF_TLS and section['sh_type'] == SHT_NOBITS)
+                    and start <= section['sh_addr'] < end):
+                return False
+        comment = self._read_comment()
+        return not comment or bool(_LLD_COMMENT_RE.search(comment))
+
     def detect_toolchain(self) -> Optional[str]:
         """Detect the toolchain from the ELF .comment section.
 
@@ -105,12 +149,7 @@ class SectionAnalyzer:  # pylint: disable=too-few-public-methods
         if self._toolchain_resolved:
             return self._toolchain
         self._toolchain_resolved = True
-        try:
-            comment = self.elffile.get_section_by_name('.comment')
-            data = comment.data() if comment else b''
-        except (IOError, OSError, ELFError):
-            data = b''
-        entries = [e for e in data.split(b'\x00') if e]
+        entries = [e for e in self._read_comment().split(b'\x00') if e]
         for name, pattern in _TOOLCHAIN_PATTERNS:
             for entry in entries:
                 match = pattern.search(entry)
@@ -163,7 +202,9 @@ class SectionAnalyzer:  # pylint: disable=too-few-public-methods
                     continue
 
                 section_type = self._categorize_section(section)
-                size = section['sh_size']
+                # Kept in the list at size 0, so that its symbols still have
+                # a section in the report
+                size = self._occupied_size(section)
 
                 sections.append(MemorySection(
                     name=section.name,
