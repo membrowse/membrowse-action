@@ -9,6 +9,7 @@ from .grouping import (
     GROUP_BY_FILE, GROUP_BY_LIBRARY, RegionGrouper, base_name, default_group_by,
     distinct_names)
 
+BAR_WIDTH = 40
 TOP_GROUPS = 15
 TOP_SYMBOLS = 20
 
@@ -24,6 +25,22 @@ def _percent(region: Optional[Dict[str, Any]], used: int) -> str:
     return f"{used / limit * 100:.1f}%" if limit else "-"
 
 
+def _change_bar(before: int, after: int, limit: int) -> str:
+    """Usage bar with the change marked: + is newly used, - is freed.
+
+    A bar like [████████++░░░░░░░░░░]. Any change gets at least one
+    character, however small it is. Empty for a region without a size.
+    """
+    if not limit:
+        return ""
+    start, end = (min(BAR_WIDTH, size * BAR_WIDTH // limit) for size in sorted((before, after)))
+    if before != after and start == end:
+        start = min(start, BAR_WIDTH - 1)
+        end = start + 1
+    mark = '+' if after > before else '-'
+    return f"[{'█' * start}{mark * (end - start)}{'░' * (BAR_WIDTH - end)}]"
+
+
 def _format_regions(old: Report, new: Report) -> List[str]:
     """Used size of every region that changed."""
     old_layout, new_layout = old['memory_layout'], new['memory_layout']
@@ -31,8 +48,8 @@ def _format_regions(old: Report, new: Report) -> List[str]:
     names = sorted({**old_layout, **new_layout}, key=lambda n: (
         new_layout.get(n) or old_layout[n]).get('address') or 0)
     header = (f"{'Region':<20} {'Old':>12}  {'New':>12}  {'Change':>12}  "
-              f"{'Old used':>8}  {'New used':>8}")
-    lines = [header, "-" * len(header)]
+              f"{'Utilization (+ added, - freed)'}")
+    lines = [header, "-" * (64 + BAR_WIDTH + 18)]
     for name in names:
         before, after = old_used.get(name, 0), new_used.get(name, 0)
         old_limit = old_layout.get(name, {}).get('limit_size')
@@ -46,10 +63,11 @@ def _format_regions(old: Report, new: Report) -> List[str]:
             note = "  removed region"
         elif old_limit != new_limit:
             note = f"  size {old_limit:,} -> {new_limit:,}"
+        bar = _change_bar(before, after, new_limit or old_limit or 0)
         lines.append(
             f"{name:<20} {before:>12,}  {after:>12,}  {after - before:>+12,}  "
-            f"{_percent(old_layout.get(name), before):>8}  "
-            f"{_percent(new_layout.get(name), after):>8}{note}")
+            f"{bar} {_percent(old_layout.get(name), before)} -> "
+            f"{_percent(new_layout.get(name), after)}{note}")
     if len(lines) == 2:
         return ["No region changed in size.", ""]
     return lines + [""]

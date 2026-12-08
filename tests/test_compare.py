@@ -10,7 +10,7 @@ from membrowse.analysis.comparison import compare_symbols, normalize_volatile_na
 from membrowse.cli import create_parser
 from membrowse.commands.compare import run_compare
 from membrowse.commands.report import run_report
-from membrowse.utils.compare_formatter import format_comparison
+from membrowse.utils.compare_formatter import _change_bar, format_comparison
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 
@@ -88,7 +88,8 @@ class TestFormatComparison:
                      _symbol('b', 100, 50, archive='x/libb.a')], used=160),
             _report([_symbol('a', 0, 130, archive='x/liba.a'),
                      _symbol('c', 130, 20, archive='x/libc.a')], used=165))
-        assert re.search(r'^FLASH +160 +165 +\+5 +16\.0% +16\.5%$', output, re.MULTILINE)
+        assert re.search(r'^FLASH +160 +165 +\+5 +\[█{6}\+░{33}\] 16\.0% -> 16\.5%$',
+                         output, re.MULTILINE)
         rows = output.split('FLASH by library\n')[1].split('Symbols\n')[0]
         deltas = dict(re.findall(r'^(\S.*?) +([+-]\d+)$', rows, re.MULTILINE))
         assert deltas == {'libb.a': '-50', 'liba.a': '+30', 'libc.a': '+20',
@@ -115,8 +116,24 @@ class TestFormatComparison:
         symbols = [_symbol('f', 0, 100)]
         output = format_comparison(
             _report(symbols, used=100), _report(symbols, used=100, limit=500))
-        assert '10.0%     20.0%  size 1,000 -> 500' in output
+        assert '] 10.0% -> 20.0%  size 1,000 -> 500' in output
         assert 'No symbol changed in size.' in output
+
+    @pytest.mark.parametrize('before, after, limit, expected', [
+        (500, 750, 1000, '█' * 20 + '+' * 10 + '░' * 10),
+        (750, 500, 1000, '█' * 20 + '-' * 10 + '░' * 10),
+        (500, 501, 1000, '█' * 20 + '+' + '░' * 19),
+        (500, 500, 1000, '█' * 20 + '░' * 20),
+        (0, 1000, 1000, '+' * 40),
+        (1000, 1001, 1000, '█' * 39 + '+'),
+    ])
+    def test_change_bar(self, before, after, limit, expected):
+        """Small changes stay visible and an overflow stays in the bar."""
+        assert _change_bar(before, after, limit) == f'[{expected}]'
+
+    def test_region_without_size_has_no_bar(self):
+        """There is nothing to draw it against."""
+        assert _change_bar(0, 10, 0) == ''
 
     def test_no_change(self):
         """Says so instead of printing empty tables."""
