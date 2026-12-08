@@ -9,12 +9,11 @@ from typing import Dict, Any, List, Optional
 
 from ..utils.git import detect_git_metadata, detect_github_metadata, get_ancestry
 from ..utils.budget_alerts import iter_budget_alerts
-from ..utils.compare_formatter import format_comparison
 from ..utils.formatter import format_report_human_readable
 from ..utils.grouping import GROUP_BY_CHOICES, without_source_paths
 from ..utils.github import is_pull_request_event
 from ..utils.version import package_version
-from .compare import load_report
+from .compare import load_report, print_comparison
 from ..linker.parser import LinkerScriptParser
 from ..core.generator import ReportGenerator
 from ..core.models import MemoryRegion
@@ -525,7 +524,8 @@ examples:
         default=None,
         metavar='PATH',
         help='Show what changed since the report saved in PATH with '
-             '--json-file, instead of the report. Not with --json or --upload.'
+             '--json-file, instead of the report; with --json, as JSON. '
+             'Not with --upload.'
     )
     output_group.add_argument(
         '--all-symbols',
@@ -671,8 +671,8 @@ def generate_report(  # pylint: disable=too-many-arguments,too-many-positional-a
             one ``app_partition`` region. Requires the ESP-IDF linker scripts.
         partition_name: App slot to measure against (default: the smallest
             app partition). Only used with ``partition_table``.
-        with_source_paths: Add each symbol's whole ``source_path``, for the
-            human-readable report. Not part of the report schema.
+        with_source_paths: Add each symbol's whole ``source_path``, to tell
+            files of the same name apart locally. Not uploaded.
 
     Returns:
         dict: Memory analysis report (JSON-serializable)
@@ -1165,8 +1165,8 @@ def _validate_args(  # pylint: disable=too-many-return-statements
     identical_mode = getattr(args, 'identical', False)
     upload_mode = getattr(args, 'upload', False)
 
-    if getattr(args, 'compare', None) and (upload_mode or getattr(args, 'json', False)):
-        return "--compare cannot be combined with --upload or --json"
+    if getattr(args, 'compare', None) and upload_mode:
+        return "--compare cannot be combined with --upload"
 
     if identical_mode and not upload_mode:
         return "--identical requires --upload flag"
@@ -1219,9 +1219,10 @@ def _print_report(report: dict, compare_with: Optional[dict],
     """Print the report, or what changed since the one to compare with."""
     group_by = getattr(args, 'group_by', None)
     show_all = getattr(args, 'all_symbols', False)
+    as_json = getattr(args, 'json', False)
     if compare_with is not None:
-        print(format_comparison(compare_with, report, group_by, show_all))
-    elif getattr(args, 'json', False):
+        print_comparison(compare_with, report, group_by, show_all, as_json)
+    elif as_json:
         print(json.dumps(report, indent=2))
     else:
         print(format_report_human_readable(
@@ -1280,14 +1281,14 @@ def run_report(args: argparse.Namespace) -> int:
                 exclude_alignment=getattr(args, 'exclude_alignment', False),
                 partition_table=getattr(args, 'partition_table', None),
                 partition_name=getattr(args, 'partition_name', None),
-                with_source_paths=not upload_mode and not getattr(args, 'json', False),
+                with_source_paths=not upload_mode or bool(getattr(args, 'json_file', None)),
             )
         except ValueError as e:
             logger.error("Failed to generate report: %s", e)
             return 1
 
     json_file = getattr(args, 'json_file', None)
-    if json_file and not _write_report_json(without_source_paths(report), json_file):
+    if json_file and not _write_report_json(report, json_file):
         return 1
 
     # If not uploading, output report to stdout
@@ -1344,7 +1345,7 @@ def run_report(args: argparse.Namespace) -> int:
         commit_info['parent_commit_hash'] = None
 
     # Upload report and handle alerts
-    return _handle_upload_and_alerts(report, args, commit_info)
+    return _handle_upload_and_alerts(without_source_paths(report), args, commit_info)
 
 
 def _reconcile_commit_override(commit_info: Dict[str, Any]) -> None:

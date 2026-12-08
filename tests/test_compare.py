@@ -10,7 +10,8 @@ from membrowse.analysis.comparison import compare_symbols, normalize_volatile_na
 from membrowse.cli import create_parser
 from membrowse.commands.compare import run_compare
 from membrowse.commands.report import run_report
-from membrowse.utils.compare_formatter import format_comparison
+from membrowse.utils.compare_formatter import (
+    _change_bar, compare_reports, format_comparison)
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 
@@ -107,12 +108,13 @@ class TestFormatComparison:
                      _symbol('b', 100, 50, archive='x/libb.a')], used=160),
             _report([_symbol('a', 0, 130, archive='x/liba.a'),
                      _symbol('c', 130, 20, archive='x/libc.a')], used=165))
-        assert re.search(r'^FLASH +160 +165 +\+5 +16\.0% +16\.5%$', output, re.MULTILINE)
+        assert re.search(r'^FLASH +160 +165 +\+5 +\[█{6}\+░{33}\] 16\.0% -> 16\.5%$',
+                         output, re.MULTILINE)
         rows = output.split('FLASH by library\n')[1].split('Symbols\n')[0]
         deltas = dict(re.findall(r'^(\S.*?) +([+-]\d+)$', rows, re.MULTILINE))
         assert deltas == {'libb.a': '-50', 'liba.a': '+30', 'libc.a': '+20',
                           '(no symbol)': '+5'}
-        assert '1 added, 1 removed, 1 changed in size' in output
+        assert '1 added, 1 removed, 1 changed in size, 0 moved' in output
 
     def test_libraries_match_across_build_directories(self):
         """The same toolchain library under another path is no change."""
@@ -129,19 +131,84 @@ class TestFormatComparison:
         assert 'FLASH by file' in output
         assert re.search(r'^a\.c +\+4$', output, re.MULTILINE)
 
+    def test_files_with_the_same_name_are_separate(self):
+        """Opposite changes do not cancel out, whatever the build directory."""
+        def build(root, uart, spi):
+            return _report([
+                _symbol('u', 0, uart, source_file='init.c', source_path=f'{root}/uart/init.c'),
+                _symbol('s', 50, spi, source_file='init.c', source_path=f'{root}/spi/init.c'),
+            ], used=100)
+        output = format_comparison(build('/ci/1', 10, 30), build('/home/me', 20, 20))
+        assert re.search(r'^uart/init\.c +\+10$', output, re.MULTILINE)
+        assert re.search(r'^spi/init\.c +-10$', output, re.MULTILINE)
+        assert re.search(r'^u .* uart/init\.c$', output, re.MULTILINE)
+
+    def test_second_file_of_a_name_renames_the_first(self):
+        """The file that was there before is no change."""
+        uart = _symbol('u', 0, 10, source_file='init.c', source_path='/r/uart/init.c')
+        spi = _symbol('s', 10, 5, source_file='init.c', source_path='/r/spi/init.c')
+        groups = compare_reports(
+            _report([uart], used=10), _report([uart, spi], used=15))['regions'][0]['groups']
+        assert groups == [{'name': 'spi/init.c', 'change': 5}]
+
+    def test_same_name_is_one_file_when_a_report_has_no_paths(self):
+        """Such as one saved by an older version."""
+        old = _report([_symbol('u', 0, 10, source_file='init.c')], used=10)
+        new = _report([
+            _symbol('u', 0, 10, source_file='init.c', source_path='/r/uart/init.c'),
+            _symbol('s', 10, 5, source_file='init.c', source_path='/r/spi/init.c')], used=15)
+        assert compare_reports(old, new)['regions'][0]['groups'] == [
+            {'name': 'init.c', 'change': 5}]
+
+    def test_lto_objects_are_one_library(self):
+        """GCC gives them another name in each build."""
+        old, new = (_report([_symbol('f', 0, size, object_file=f'/tmp/{name}.ltrans0.ltrans.o')],
+                            used=size) for name, size in (('ccAAAAAA', 10), ('ccBBBBBB', 14)))
+        assert compare_reports(old, new)['group_by'] == 'file'
+        assert compare_reports(old, new, 'library')['regions'][0]['groups'] == [
+            {'name': '(LTO)', 'change': 4}]
+
+    def test_removed_region_has_no_new_limit(self):
+        """Also the JSON has all regions, with and without changes."""
+        old, new = _report([], used=0), _report([], used=0)
+        old['memory_layout']['RAM'] = {
+            'address': 5000, 'limit_size': 50, 'used_size': 5, 'sections': []}
+        regions = {r['name']: r for r in compare_reports(old, new)['regions']}
+        assert regions['FLASH']['change'] == 0
+        assert regions['RAM']['change'] == -5
+        assert regions['RAM']['old_limit'] == 50 and regions['RAM']['new_limit'] is None
+        assert '10.0% -> -  removed region' in format_comparison(old, new)
+
     def test_changed_region_size_is_shown(self):
         """Usage in percent changes although no byte did."""
         symbols = [_symbol('f', 0, 100)]
         output = format_comparison(
             _report(symbols, used=100), _report(symbols, used=100, limit=500))
-        assert '10.0%     20.0%  size 1,000 -> 500' in output
+        assert '] 10.0% -> 20.0%  size 1,000 -> 500' in output
         assert 'No symbol changed in size.' in output
+
+    @pytest.mark.parametrize('before, after, limit, expected', [
+        (500, 750, 1000, '█' * 20 + '+' * 10 + '░' * 10),
+        (750, 500, 1000, '█' * 20 + '-' * 10 + '░' * 10),
+        (500, 501, 1000, '█' * 20 + '+' + '░' * 19),
+        (500, 500, 1000, '█' * 20 + '░' * 20),
+        (0, 1000, 1000, '+' * 40),
+        (1000, 1001, 1000, '█' * 39 + '+'),
+    ])
+    def test_change_bar(self, before, after, limit, expected):
+        """Small changes stay visible and an overflow stays in the bar."""
+        assert _change_bar(before, after, limit) == f'[{expected}]'
+
+    def test_region_without_size_has_no_bar(self):
+        """There is nothing to draw it against."""
+        assert _change_bar(0, 10, 0) == ''
 
     def test_no_change(self):
         """Says so instead of printing empty tables."""
         report = _report([_symbol('f', 0, 100)], used=100)
         assert format_comparison(report, report) == (
-            'No region changed in size.\n\nNo symbol changed in size.\n')
+            'No region changed in size.\n\nNo symbol changed in size.\n\n'
+            '0 added, 0 removed, 0 changed in size, 0 moved\n')
 
 
 class TestCommands:
@@ -177,8 +244,20 @@ class TestCommands:
         assert run_compare(create_parser().parse_args(['compare', str(path), str(path)])) == 1
         assert str(path) in caplog.text
 
-    @pytest.mark.parametrize('option', ['--json', '--upload'])
-    def test_compare_is_for_the_text_report(self, caplog, option):
-        """--compare replaces the output, so it excludes the others."""
-        assert run_report(self._report_args('tls.elf', '--compare', 'x.json', option)) == 1
+    def test_json_from_both_commands(self, tmp_path, capsys):
+        """The same data, for scripts."""
+        old, new = str(tmp_path / 'old.json'), str(tmp_path / 'new.json')
+        run_report(self._report_args('tls.elf', '--json-file', old))
+        run_report(self._report_args('tls-lld.elf', '--json-file', new))
+        capsys.readouterr()
+        assert run_compare(create_parser().parse_args(['compare', old, new, '--json'])) == 0
+        compared = json.loads(capsys.readouterr().out)
+        assert {r['name']: r['change'] for r in compared['regions']}['FLASH'] == 64
+
+        assert run_report(self._report_args('tls-lld.elf', '--compare', old, '--json')) == 0
+        assert json.loads(capsys.readouterr().out) == compared
+
+    def test_compare_excludes_upload(self, caplog):
+        """The platform does its own comparison."""
+        assert run_report(self._report_args('tls.elf', '--compare', 'x.json', '--upload')) == 1
         assert '--compare cannot be combined' in caplog.text

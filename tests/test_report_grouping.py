@@ -3,6 +3,7 @@
 import json
 import re
 from pathlib import Path
+from unittest.mock import patch
 
 from membrowse.cli import create_parser
 from membrowse.commands.report import run_report
@@ -143,7 +144,7 @@ def test_windows_paths_that_differ_in_case_are_one_file():
     assert rows['init.c'] == 30
 
 
-def test_source_paths_come_from_debug_info_and_stay_out_of_json(tmp_path, capsys):
+def test_source_paths_come_from_debug_info_and_are_not_uploaded(tmp_path, capsys):
     """Two init.c, each with a static function of the same name."""
     elf = Path(__file__).parent / 'fixtures' / 'same-name' / 'fw.elf'
     json_file = tmp_path / 'report.json'
@@ -154,4 +155,12 @@ def test_source_paths_come_from_debug_info_and_stay_out_of_json(tmp_path, capsys
     assert 'uart/init.c' in rows and 'spi/init.c' in rows
     symbols = json.loads(json_file.read_text(encoding='utf-8'))['symbols']
     assert {s['source_file'] for s in symbols if s['name'] == 'setup'} == {'init.c'}
-    assert not any('source_path' in s for s in symbols)
+    assert len({s['source_path'] for s in symbols if s['name'] == 'setup'}) == 2
+
+    args = create_parser().parse_args([
+        'report', str(elf), '--json-file', str(json_file), '--upload', '--no-git',
+        '--api-key', 'k', '--target-name', 't'])
+    with patch('membrowse.commands.report._handle_upload_and_alerts', return_value=0) as upload:
+        assert run_report(args) == 0
+    uploaded = upload.call_args[0][0]['symbols']
+    assert uploaded and not any('source_path' in s for s in uploaded)

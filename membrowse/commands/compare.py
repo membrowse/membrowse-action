@@ -3,9 +3,9 @@
 import argparse
 import json
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
-from ..utils.compare_formatter import format_comparison
+from ..utils.compare_formatter import compare_reports, format_comparison
 from ..utils.grouping import GROUP_BY_CHOICES
 
 logger = logging.getLogger(__name__)
@@ -29,6 +29,9 @@ examples:
   membrowse report v2.elf v2.ld --map-file v2.map --json-file v2.json
   membrowse compare v1.json v2.json
 
+  # Fail when a region grew by 1 KiB or more
+  membrowse compare v1.json v2.json --json | jq -e '.regions | all(.change < 1024)'
+
   # Compare the current build with a saved report in one step
   membrowse report firmware.elf linker.ld --compare before.json
         """
@@ -38,10 +41,14 @@ examples:
     parser.add_argument(
         '--group-by', choices=GROUP_BY_CHOICES, default=None,
         help='Split the change of each region by library or by source file. '
-             'Default: library when both reports were made with --map-file, else file.')
+             'Default: library when both reports were made with --map-file '
+             'and not from LTO builds, else file.')
     parser.add_argument(
         '--all-symbols', action='store_true',
         help='Show all changed symbols and groups instead of the largest changes')
+    parser.add_argument(
+        '--json', action='store_true',
+        help='Output the comparison as JSON, with all regions, changed groups and symbols')
     return parser
 
 
@@ -63,6 +70,15 @@ def load_report(path: str) -> Dict[str, Any]:
     return report
 
 
+def print_comparison(old: Dict[str, Any], new: Dict[str, Any], group_by: Optional[str],
+                     show_all: bool, as_json: bool) -> None:
+    """Print what changed between two reports, as text or JSON."""
+    if as_json:
+        print(json.dumps(compare_reports(old, new, group_by), indent=2))
+    else:
+        print(format_comparison(old, new, group_by, show_all))
+
+
 def run_compare(args: argparse.Namespace) -> int:
     """Execute the compare subcommand. Returns the exit code."""
     try:
@@ -70,5 +86,5 @@ def run_compare(args: argparse.Namespace) -> int:
     except ValueError as e:
         logger.error("%s", e)
         return 1
-    print(format_comparison(old, new, args.group_by, args.all_symbols))
+    print_comparison(old, new, args.group_by, args.all_symbols, args.json)
     return 0

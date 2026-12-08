@@ -152,7 +152,7 @@ membrowse report build/firmware.elf "src/linker.ld" --json-file before.json
 membrowse report build/firmware.elf "src/linker.ld" --compare before.json
 ```
 
-It prints the change of each region, the libraries or source files behind it, and the symbols that were added, removed or resized. `membrowse compare old.json new.json` does the same for two saved reports. Create both with the same MemBrowse version and options.
+It prints the change of each region, the libraries or source files behind it, and the symbols that were added, removed or resized. `membrowse compare old.json new.json` does the same for two saved reports. Add `--json` to get the comparison as JSON, for example for a check in CI. Create both with the same MemBrowse version and options.
 
 See the [CLI reference](https://docs.membrowse.com) for JSON output, symbol filtering, uploading and historical onboarding.
 
