@@ -6,6 +6,7 @@ this module (summary mode) and github_comment.py (file mode).
 
 from __future__ import annotations
 
+import html
 from pathlib import Path
 from typing import Any
 
@@ -199,6 +200,85 @@ def summarize_file_changes(targets: list[dict]) -> list[dict]:
     return rows
 
 
+# ── Template filters ────────────────────────────────────────────────
+
+# Readable on GitHub's light and dark backgrounds.
+_GREEN = '#2da44e'
+_RED = '#e5534b'
+
+
+def _colored(text: str, color: str) -> str:
+    """Text in a color. GitHub removes styles from comments, so it is a math
+    expression; the backticks keep Markdown from changing the TeX."""
+    return rf"$`\color{{{color}}}{{\textsf{{{text}}}}}`$"
+
+
+def colored_delta(region: dict) -> str:
+    """A region's change: a green triangle up for growth, a red one down for
+    shrinkage (the colors of a git diff), and the number of bytes."""
+    size = f"{abs(region['delta']):,} B"
+    if region['delta'] > 0:
+        return _colored(f"▲ {size}", _GREEN)
+    return _colored(f"▼ {size}", _RED)
+
+
+def size_str(size: int) -> str:
+    """A size in B, KB or MB (1024-based): 512 B, 704.93 KB, 1.29 MB."""
+    if size < 1024:
+        return f"{size} B"
+    if size < 1024 ** 2:
+        return f"{size / 1024:.2f} KB"
+    return f"{size / 1024 ** 2:.2f} MB"
+
+
+# How full a region is, in percent, when it is marked as close to its limit.
+_NEARLY_FULL = 90
+_ALMOST_NO_SPACE = 95
+
+
+def utilization(region: dict) -> str:
+    """How full a region is, marked yellow or red when close to its limit;
+    empty without a limit."""
+    if not region.get('limit_size'):
+        return ''
+    percent = region['utilization_pct']
+    text = f"{percent:.1f}%"
+    if percent >= _ALMOST_NO_SPACE:
+        return f":red_circle: {text}"
+    if percent >= _NEARLY_FULL:
+        return f":yellow_circle: {text}"
+    return text
+
+
+# Sections named per region in a tooltip, to keep it and the comment short.
+_TOOLTIP_SECTIONS = 5
+
+
+def section_tooltip(target: dict) -> str:
+    """A target's section changes as the title of a Markdown link in a table:
+    a line per region, the largest changes first."""
+    lines = []
+    for region, sections in sorted(target['sections_by_region'].items()):
+        largest = sorted(sections, key=lambda section: -abs(section['delta']))
+        changes = [f"{section.get('name', 'Unknown')} {section['delta_str']} B"
+                   for section in largest[:_TOOLTIP_SECTIONS]]
+        if len(largest) > _TOOLTIP_SECTIONS:
+            changes.append(f"{len(largest) - _TOOLTIP_SECTIONS} more")
+        lines.append(f"{region}: {', '.join(changes)}")
+    # Characters that would end the title or the table cell
+    escaped = (html.escape(line).replace('|', '&#124;').replace('\\', '&#92;')
+               for line in lines)
+    return '&#10;'.join(escaped)
+
+
+def by_impact(targets: list[dict]) -> list[dict]:
+    """Targets over a limit first, then by their largest region change."""
+    def key(target: dict) -> tuple:
+        largest = max((abs(region['delta']) for region in target['regions']), default=0)
+        return (not target['has_alerts'], -largest, target['name'])
+    return sorted(targets, key=key)
+
+
 def render_jinja2_template(template_path: str, context: dict) -> str:
     """Load and render a Jinja2 template.
 
@@ -216,6 +296,9 @@ def render_jinja2_template(template_path: str, context: dict) -> str:
         trim_blocks=True,
         lstrip_blocks=True,
     )
+    env.filters.update(colored_delta=colored_delta, size_str=size_str,
+                       utilization=utilization, section_tooltip=section_tooltip,
+                       by_impact=by_impact)
     template = env.get_template(template_file.name)
     return template.render(**context)
 
