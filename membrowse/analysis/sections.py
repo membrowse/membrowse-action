@@ -108,17 +108,33 @@ class SectionAnalyzer:  # pylint: disable=too-few-public-methods
         """Return the bytes a section takes up at its address.
 
         This is ``sh_size``, except for zero-initialized thread-local data
-        (.tbss: SHF_TLS and SHT_NOBITS). It only describes what each thread
-        allocates at run time; GNU ld places the next section at the same
-        address, so it takes no space. LLD does reserve the address range
-        when the linker script has a MEMORY block.
+        (.tbss: SHF_TLS and SHT_NOBITS) that no space was reserved for: it
+        only describes what each thread allocates at run time.
         """
-        size = section['sh_size']
-        if (size and section['sh_type'] == SHT_NOBITS
-                and section['sh_flags'] & SHF_TLS
-                and not _LLD_COMMENT_RE.search(self._read_comment())):
+        if (section['sh_type'] == SHT_NOBITS and section['sh_flags'] & SHF_TLS
+                and not self._is_tbss_reserved(section)):
             return 0
-        return size
+        return section['sh_size']
+
+    def _is_tbss_reserved(self, tbss) -> bool:
+        """Whether the linker kept the address range of .tbss free.
+
+        GNU ld does not, LLD does when the linker script has a MEMORY block.
+        A section placed in the range shows that it was not kept. With none
+        there, which also happens when .tbss is last or is followed by
+        alignment padding, the linker decides. It is unknown without a
+        .comment section; the range then counts as reserved, so that usage
+        is not understated.
+        """
+        start, end = tbss['sh_addr'], tbss['sh_addr'] + tbss['sh_size']
+        for section in self.elffile.iter_sections():
+            flags = section['sh_flags']
+            if (flags & SHF_ALLOC and section['sh_size']
+                    and not (flags & SHF_TLS and section['sh_type'] == SHT_NOBITS)
+                    and start <= section['sh_addr'] < end):
+                return False
+        comment = self._read_comment()
+        return not comment or bool(_LLD_COMMENT_RE.search(comment))
 
     def detect_toolchain(self) -> Optional[str]:
         """Detect the toolchain from the ELF .comment section.
