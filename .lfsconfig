@@ -1,0 +1,5 @@
+# Only the tests need the LFS files. Without them, "west update" of a Zephyr
+# workspace and other clones stay small. To get them, see
+# tests/fixtures/README.md.
+[lfs]
+	fetchexclude = tests/**
