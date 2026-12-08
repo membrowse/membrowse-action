@@ -213,6 +213,34 @@ def colored_delta(region: dict) -> str:
     return rf"$\color{{{color}}}{{\textsf{{{region['delta_str']} B}}}}$"
 
 
+def size_str(size: int) -> str:
+    """A size in B, KB or MB (1024-based): 512 B, 704.93 KB, 1.29 MB."""
+    if size < 1024:
+        return f"{size} B"
+    if size < 1024 ** 2:
+        return f"{size / 1024:.2f} KB"
+    return f"{size / 1024 ** 2:.2f} MB"
+
+
+# How full a region is, in percent, when it is marked as close to its limit.
+_NEARLY_FULL = 90
+_ALMOST_NO_SPACE = 95
+
+
+def utilization(region: dict) -> str:
+    """How full a region is, marked yellow or red when close to its limit;
+    empty without a limit. GitHub allows no background colors in comments."""
+    if not region.get('limit_size'):
+        return ''
+    percent = region['utilization_pct']
+    mark = ''
+    if percent >= _ALMOST_NO_SPACE:
+        mark = '🔴 '
+    elif percent >= _NEARLY_FULL:
+        mark = '🟡 '
+    return f"{mark}{percent:.1f}%"
+
+
 def by_impact(targets: list[dict]) -> list[dict]:
     """Targets over a limit first, then by their largest region change."""
     def key(target: dict) -> tuple:
@@ -238,7 +266,8 @@ def render_jinja2_template(template_path: str, context: dict) -> str:
         trim_blocks=True,
         lstrip_blocks=True,
     )
-    env.filters.update(colored_delta=colored_delta, by_impact=by_impact)
+    env.filters.update(colored_delta=colored_delta, size_str=size_str,
+                       utilization=utilization, by_impact=by_impact)
     template = env.get_template(template_file.name)
     return template.render(**context)
 

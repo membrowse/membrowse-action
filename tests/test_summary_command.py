@@ -111,10 +111,25 @@ def test_every_changed_region_is_a_table_row():
         _target('a', ('FLASH', 1_000, 1_024, 4_096), ('CCM', 512, 500, 0)),
         _target('b'))
     assert '**1 of 2 targets changed**' in comment
-    assert (r'| **a** | FLASH | $\color{#e5534b}{\textsf{+24 B}}$ | 1,024 B | 25.0% |'
+    # regions are sorted by name
+    assert (r'| **a** | CCM | $\color{#2da44e}{\textsf{-12 B}}$ | 500 B |  |'
             '\n'
-            r'|  | CCM | $\color{#2da44e}{\textsf{-12 B}}$ | 500 B |  |') in comment
+            r'|  | FLASH | $\color{#e5534b}{\textsf{+24 B}}$ | 1.00 KB | 25.0% |') in comment
     assert 'Unchanged: b' in comment
+
+
+@pytest.mark.parametrize('size, text', [
+    (1_023, '1023 B'), (1_024, '1.00 KB'), (721_845, '704.93 KB'), (1_352_708, '1.29 MB')])
+def test_used_size_unit(size, text):
+    """The used size has the unit that fits it."""
+    assert f'| {text} |' in _render_targets(_target('a', ('FLASH', 1, size, 0)))
+
+
+@pytest.mark.parametrize('used, text', [
+    (899, '89.9%'), (900, '🟡 90.0%'), (949, '🟡 94.9%'), (950, '🔴 95.0%'), (1_100, '🔴 110.0%')])
+def test_nearly_full_regions_are_marked(used, text):
+    """Yellow from 90% of the limit, red from 95%."""
+    assert f'| {text} |' in _render_targets(_target('a', ('FLASH', 1, used, 1_000)))
 
 
 def test_no_target_is_hidden():
