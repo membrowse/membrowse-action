@@ -198,7 +198,8 @@ def _format_symbols(changes: Dict[str, List[Dict[str, Any]]], names: Dict[str, s
         source = _source_name(symbol, names)
         source = "..." + source[-25:] if len(source) > 28 else source
         lines.append(
-            f"{_shorten(symbol['name'], 38):<40} {after - before:>+10,}  {before:>10,}  {after:>10,}  {kind:<8} "
+            f"{_shorten(symbol['name'], 38):<40} "
+            f"{after - before:>+10,}  {before:>10,}  {after:>10,}  {kind:<8} "
             f"{_shorten(symbol['section'], 18):<20} {source}".rstrip())
     return lines + ["", summary, ""]
 
