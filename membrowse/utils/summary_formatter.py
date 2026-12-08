@@ -235,9 +235,9 @@ def utilization(region: dict) -> str:
     percent = region['utilization_pct']
     mark = ''
     if percent >= _ALMOST_NO_SPACE:
-        mark = '🔴 '
+        mark = ':red_circle: '
     elif percent >= _NEARLY_FULL:
-        mark = '🟡 '
+        mark = ':yellow_circle: '
     return f"{mark}{percent:.1f}%"
 
 
