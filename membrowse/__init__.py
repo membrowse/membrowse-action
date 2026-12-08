@@ -104,8 +104,6 @@ parse_linker_scripts(ld_scripts, elf_file=None)
     Parse GNU LD linker scripts to extract memory regions.
 """
 
-from importlib.metadata import version, PackageNotFoundError
-
 from .core.generator import ReportGenerator
 from .core.analyzer import ELFAnalyzer
 from .core.models import (
@@ -120,11 +118,9 @@ from .core.models import (
     ProgramHeaderDict,
 )
 from .linker.parser import parse_linker_scripts
+from .utils.version import package_version
 
-try:
-    __version__ = version('membrowse')
-except PackageNotFoundError:
-    __version__ = "0.0.0"  # Package not installed
+__version__ = package_version()
 
 __all__ = [
     # Classes

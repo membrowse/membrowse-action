@@ -1,0 +1,6 @@
+west-commands:
+  - file: scripts/west_commands/membrowse_cmd.py
+    commands:
+      - name: membrowse
+        class: MemBrowse
+        help: report the memory footprint of a Zephyr build

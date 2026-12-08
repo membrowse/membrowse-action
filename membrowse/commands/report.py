@@ -5,13 +5,13 @@ import os
 import json
 import argparse
 import logging
-from importlib.metadata import version
 from typing import Dict, Any, List, Optional
 
 from ..utils.git import detect_git_metadata, detect_github_metadata, get_ancestry
 from ..utils.budget_alerts import iter_budget_alerts
 from ..utils.formatter import format_report_human_readable
 from ..utils.github import is_pull_request_event
+from ..utils.version import package_version
 from ..linker.parser import LinkerScriptParser
 from ..core.generator import ReportGenerator
 from ..core.models import MemoryRegion
@@ -956,7 +956,7 @@ def _build_enriched_report(
             'default_branch': commit_info.get('default_branch'),
         },
         'target_name': target_name,
-        'analysis_version': version('membrowse'),
+        'analysis_version': package_version(),
         # Core reads these from memory_analysis (where they already are, via
         # the spread of `report` into memory_analysis below). Duplicated here
         # so older Core versions that only looked at metadata.* still pick
