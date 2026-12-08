@@ -6,6 +6,7 @@ this module (summary mode) and github_comment.py (file mode).
 
 from __future__ import annotations
 
+import html
 from pathlib import Path
 from typing import Any
 
@@ -249,6 +250,27 @@ def utilization(region: dict) -> str:
     return text
 
 
+# Sections named per region in a tooltip, to keep it and the comment short.
+_TOOLTIP_SECTIONS = 5
+
+
+def section_tooltip(target: dict) -> str:
+    """A target's section changes as the title of a Markdown link in a table:
+    a line per region, the largest changes first."""
+    lines = []
+    for region, sections in sorted(target['sections_by_region'].items()):
+        largest = sorted(sections, key=lambda section: -abs(section['delta']))
+        changes = [f"{section.get('name', 'Unknown')} {section['delta_str']} B"
+                   for section in largest[:_TOOLTIP_SECTIONS]]
+        if len(largest) > _TOOLTIP_SECTIONS:
+            changes.append(f"{len(largest) - _TOOLTIP_SECTIONS} more")
+        lines.append(f"{region}: {', '.join(changes)}")
+    # Characters that would end the title or the table cell
+    escaped = (html.escape(line).replace('|', '&#124;').replace('\\', '&#92;')
+               for line in lines)
+    return '&#10;'.join(escaped)
+
+
 def by_impact(targets: list[dict]) -> list[dict]:
     """Targets over a limit first, then by their largest region change."""
     def key(target: dict) -> tuple:
@@ -275,7 +297,8 @@ def render_jinja2_template(template_path: str, context: dict) -> str:
         lstrip_blocks=True,
     )
     env.filters.update(colored_delta=colored_delta, size_str=size_str,
-                       utilization=utilization, by_impact=by_impact)
+                       utilization=utilization, section_tooltip=section_tooltip,
+                       by_impact=by_impact)
     template = env.get_template(template_file.name)
     return template.render(**context)
 

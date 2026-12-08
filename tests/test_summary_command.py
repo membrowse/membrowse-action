@@ -161,6 +161,19 @@ def test_summary_prints_on_a_windows_code_page(monkeypatch):
     assert '▲ 1 B' in printed.getvalue().decode('utf-8')
 
 
+def test_target_link_has_the_section_changes_as_tooltip():
+    """A line per region, the largest changes first, safe in a table cell."""
+    target = _target('a', ('FLASH', 1_000, 1_024, 4_096))
+    target['dashboard_url'] = 'https://x/a'
+    target['changes_summary']['changes']['sections'] = {'modified': [
+        {'name': name, 'region': region, 'size': 100 + delta, 'old': {'size': 100}}
+        for name, region, delta in (
+            ('.bss', 'RAM', -4), ('.a"|b', 'FLASH', 4), ('.text', 'FLASH', 20),
+            *((f'.s{i}', 'FLASH', 1) for i in range(4)))]}
+    assert ('| **[a](https://x/a "FLASH: .text +20 B, .a&quot;&#124;b +4 B, .s0 +1 B, '
+            '.s1 +1 B, .s2 +1 B, 1 more&#10;RAM: .bss -4 B")** |') in _render_targets(target)
+
+
 def test_no_changes():
     """Unchanged targets alone say so."""
     assert 'No memory changes.' in _render_targets(_target('a'), _target('b'))
