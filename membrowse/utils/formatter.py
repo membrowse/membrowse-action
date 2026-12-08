@@ -4,7 +4,7 @@ Human-readable formatting utilities for memory reports.
 
 from typing import Dict, List, Any, Optional
 
-from .grouping import RegionGrouper, base_name
+from .grouping import RegionGrouper, base_name, with_distinct_source_files
 
 # Rows shown per region unless all are asked for
 TOP_GROUPS = 15
@@ -505,6 +505,7 @@ def format_report_human_readable(
     Returns:
         Formatted string with ELF metadata, memory regions, and symbols.
     """
+    report = with_distinct_source_files(report)
     details = _format_region_details(report, group_by, show_all_symbols)
     if show_all_symbols or not details:
         details.append(_format_top_symbols(report, show_all=show_all_symbols))

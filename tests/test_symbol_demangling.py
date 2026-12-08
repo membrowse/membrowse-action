@@ -504,7 +504,7 @@ class TestExtractSymbolsRustAttribution(unittest.TestCase):
 
     def _null_source_resolver(self):
         resolver = Mock(spec=SourceFileResolver)
-        resolver.extract_source_file = Mock(return_value='')
+        resolver.extract_source = Mock(return_value=('', ''))
         return resolver
 
     def test_rust_symbol_archive_overwritten_with_crate(self):

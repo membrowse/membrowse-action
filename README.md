@@ -127,7 +127,7 @@ frozen_content.c                                                   13,434 bytes 
 compile.c                                                          12,646 bytes      3.6%
 qstr.c                                                             10,736 bytes      3.1%
 ...
-(264 more)                                                        214,480 bytes     61.2%
+(273 more)                                                        214,480 bytes     61.2%
 (no symbol)                                                        23,093 bytes      6.6%
 
 Top 10 Largest Symbols in FLASH_TEXT
@@ -140,7 +140,7 @@ mp_execute_bytecode                      0x080392f9          4,208 bytes  FUNC  
 ...
 ```
 
-Pass the linker's map file (`--map-file firmware.map`) to see usage by library instead of by source file.
+Pass the linker's map file (`--map-file firmware.map`) to see usage by library instead of by source file. Files that share a name are told apart by directory (`uart/init.c`, `spi/init.c`).
 
 See the [CLI reference](https://docs.membrowse.com) for JSON output, symbol filtering, uploading and historical onboarding.
 

@@ -11,7 +11,7 @@ from typing import Dict, Any, List, Optional
 from ..utils.git import detect_git_metadata, detect_github_metadata, get_ancestry
 from ..utils.budget_alerts import iter_budget_alerts
 from ..utils.formatter import format_report_human_readable
-from ..utils.grouping import GROUP_BY_CHOICES
+from ..utils.grouping import GROUP_BY_CHOICES, without_source_paths
 from ..utils.github import is_pull_request_event
 from ..linker.parser import LinkerScriptParser
 from ..core.generator import ReportGenerator
@@ -622,6 +622,7 @@ def generate_report(  # pylint: disable=too-many-arguments,too-many-positional-a
     exclude_alignment: bool = False,
     partition_table: Optional[str] = None,
     partition_name: Optional[str] = None,
+    with_source_paths: bool = False,
 ) -> dict:
     """
     Generate a memory footprint report from ELF and optionally linker scripts.
@@ -661,6 +662,8 @@ def generate_report(  # pylint: disable=too-many-arguments,too-many-positional-a
             one ``app_partition`` region. Requires the ESP-IDF linker scripts.
         partition_name: App slot to measure against (default: the smallest
             app partition). Only used with ``partition_table``.
+        with_source_paths: Add each symbol's whole ``source_path``, for the
+            human-readable report. Not part of the report schema.
 
     Returns:
         dict: Memory analysis report (JSON-serializable)
@@ -708,6 +711,7 @@ def generate_report(  # pylint: disable=too-many-arguments,too-many-positional-a
             source_root=source_root,
             exclude_alignment=exclude_alignment,
             app_partition=app_partition,
+            with_source_paths=with_source_paths,
         )
         report = generator.generate_report()
 
@@ -1242,13 +1246,14 @@ def run_report(args: argparse.Namespace) -> int:
                 exclude_alignment=getattr(args, 'exclude_alignment', False),
                 partition_table=getattr(args, 'partition_table', None),
                 partition_name=getattr(args, 'partition_name', None),
+                with_source_paths=not upload_mode and not getattr(args, 'json', False),
             )
         except ValueError as e:
             logger.error("Failed to generate report: %s", e)
             return 1
 
     json_file = getattr(args, 'json_file', None)
-    if json_file and not _write_report_json(report, json_file):
+    if json_file and not _write_report_json(without_source_paths(report), json_file):
         return 1
 
     # If not uploading, output report to stdout

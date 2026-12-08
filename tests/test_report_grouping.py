@@ -1,9 +1,13 @@
 """Tests for splitting region usage by library or source file."""
 
+import json
 import re
+from pathlib import Path
 
+from membrowse.cli import create_parser
+from membrowse.commands.report import run_report
 from membrowse.utils.formatter import format_report_human_readable
-from membrowse.utils.grouping import RegionGrouper
+from membrowse.utils.grouping import RegionGrouper, distinct_names
 
 
 def _symbol(name, address, size, section='.text', **fields):
@@ -107,3 +111,47 @@ def test_largest_symbols_are_listed_per_region():
         'Top 10 Largest Symbols in FLASH')[1].split('RAM by file')[0]
     assert 'small_func' in flash
     assert 'buf' not in flash
+
+
+def test_files_with_the_same_name_are_separate_rows():
+    """The directories that differ are shown, only for names that clash."""
+    report = _report([
+        _symbol('a', 0x1000, 10, source_file='init.c', source_path='/r/drivers/uart/init.c'),
+        _symbol('b', 0x1010, 20, source_file='init.c', source_path='/r/drivers/spi/init.c'),
+        _symbol('c', 0x1030, 5, source_file='main.c', source_path='/r/src/main.c'),
+    ])
+    output = format_report_human_readable(report)
+    assert _table(output, 'FLASH by file') == {
+        'uart/init.c': 10, 'spi/init.c': 20, 'main.c': 5, '(no symbol)': 65}
+    # The symbol table names them the same way
+    assert re.search(r'^b .* spi/init\.c', output, re.MULTILINE)
+
+
+def test_distinct_names_add_directories_until_paths_differ():
+    """One path can be the tail of another."""
+    assert distinct_names(['/r/a/x/init.c', '/r/b/x/init.c', 'init.c', '/r/m.c']) == {
+        '/r/a/x/init.c': 'a/x/init.c', '/r/b/x/init.c': 'b/x/init.c',
+        'init.c': 'init.c', '/r/m.c': 'm.c'}
+
+
+def test_windows_paths_that_differ_in_case_are_one_file():
+    """A toolchain can record C:/ and c:/ for the same file."""
+    report = _report([
+        _symbol('a', 0x1000, 10, source_file='init.c', source_path='C:/r/init.c'),
+        _symbol('b', 0x1010, 20, source_file='init.c', source_path='c:/r/init.c')])
+    rows = _table(format_report_human_readable(report), 'FLASH by file')
+    assert rows['init.c'] == 30
+
+
+def test_source_paths_come_from_debug_info_and_stay_out_of_json(tmp_path, capsys):
+    """Two init.c, each with a static function of the same name."""
+    elf = Path(__file__).parent / 'fixtures' / 'same-name' / 'fw.elf'
+    json_file = tmp_path / 'report.json'
+    args = create_parser().parse_args(['report', str(elf), '--json-file', str(json_file)])
+    assert run_report(args) == 0
+
+    rows = _table(capsys.readouterr().out, 'Code by file')
+    assert 'uart/init.c' in rows and 'spi/init.c' in rows
+    symbols = json.loads(json_file.read_text(encoding='utf-8'))['symbols']
+    assert {s['source_file'] for s in symbols if s['name'] == 'setup'} == {'init.c'}
+    assert not any('source_path' in s for s in symbols)

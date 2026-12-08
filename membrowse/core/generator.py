@@ -65,7 +65,8 @@ class ReportGenerator:  # pylint: disable=too-few-public-methods,too-many-instan
                  skip_sections: Optional[List[str]] = None,
                  source_root: Optional[str] = None,
                  exclude_alignment: bool = False,
-                 app_partition: Optional[Partition] = None):
+                 app_partition: Optional[Partition] = None,
+                 with_source_paths: bool = False):
         """Initialize the report generator.
 
         Args:
@@ -101,6 +102,9 @@ class ReportGenerator:  # pylint: disable=too-few-public-methods,too-many-instan
                 the ESP-IDF linker scripts are replaced by one
                 ``app_partition`` region holding the app image as esptool
                 lays it out. None keeps the window regions.
+            with_source_paths: Add each symbol's ``source_path``, the whole
+                path of its source file. For display only: it is not part of
+                the report schema.
         """
         self.elf_analyzer = ELFAnalyzer(
             elf_path, skip_line_program=skip_line_program,
@@ -113,6 +117,7 @@ class ReportGenerator:  # pylint: disable=too-few-public-methods,too-many-instan
         self.skip_sections = set(skip_sections) if skip_sections else set()
         self.exclude_alignment = exclude_alignment
         self.app_partition = app_partition
+        self.with_source_paths = with_source_paths
         self._alignment_padding: Optional[Dict[str, int]] = None
 
     def generate_report(self) -> MemoryReport:  # pylint: disable=too-many-locals
@@ -235,7 +240,7 @@ class ReportGenerator:  # pylint: disable=too-few-public-methods,too-many-instan
                 'file_type': metadata.file_type,
                 'machine': metadata.machine,
                 'symbols': [
-                    symbol.__dict__ for symbol in symbols],
+                    symbol.to_dict(self.with_source_paths) for symbol in symbols],
                 'program_headers': program_headers,
                 'memory_layout': {
                     name: region.to_dict() for name,

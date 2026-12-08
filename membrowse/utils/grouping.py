@@ -2,7 +2,9 @@
 
 import posixpath
 from collections import Counter, defaultdict
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
+
+from ..analysis.paths import case_insensitive, to_posix
 
 GROUP_BY_LIBRARY = 'library'
 GROUP_BY_FILE = 'file'
@@ -27,14 +29,62 @@ def _group_key(symbol: Dict[str, Any], group_by: str) -> str:
 
 def base_name(path: str) -> str:
     """Last component of a path with either kind of separator."""
-    return posixpath.basename(path.replace('\\', '/')) or path
+    return posixpath.basename(to_posix(path)) or path
 
 
-def _shorten_paths(groups: Counter) -> Dict[str, int]:
-    """Replace paths with base names where those are unique."""
-    names = Counter(base_name(key) for key in groups)
-    return {base_name(key) if names[base_name(key)] == 1 else key: size
-            for key, size in groups.items()}
+def distinct_names(paths: Iterable[str]) -> Dict[str, str]:
+    """Map each path to its base name, with as many parent directories as it
+    takes to tell it from the others: uart/init.c and spi/init.c."""
+    names = {}
+    pending = {path: to_posix(path).split('/') for path in paths}
+    depth = 1
+    while pending:
+        tails = {path: '/'.join(parts[-depth:]) for path, parts in pending.items()}
+        uses = Counter(tails.values())
+        for path, tail in tails.items():
+            # A path that has no more directories is shown whole
+            if uses[tail] == 1 or depth >= len(pending[path]):
+                names[path] = tail
+                del pending[path]
+        depth += 1
+    return names
+
+
+def _path_key(path: str) -> str:
+    """Windows paths of one file can differ in case."""
+    return path.lower() if case_insensitive(path) else path
+
+
+def with_distinct_source_files(report: Dict[str, Any]) -> Dict[str, Any]:
+    """Return the report with a different source_file for each source_path.
+
+    Reports name most files by base name only. Files that share a name get
+    the directories that tell them apart; other names stay as they are.
+    """
+    paths_by_name: Dict[str, Dict[str, str]] = defaultdict(dict)
+    for symbol in report.get('symbols', []):
+        if symbol.get('source_path'):
+            path = symbol['source_path']
+            paths_by_name[symbol['source_file']].setdefault(_path_key(path), path)
+
+    names = {}
+    for paths in paths_by_name.values():
+        if len(paths) > 1:
+            distinct = distinct_names(paths.values())
+            names.update({key: distinct[path] for key, path in paths.items()})
+    if not names:
+        return report
+    return {**report, 'symbols': [
+        {**s, 'source_file': names.get(_path_key(s.get('source_path') or ''),
+                                       s.get('source_file', ''))}
+        for s in report['symbols']]}
+
+
+def without_source_paths(report: Dict[str, Any]) -> Dict[str, Any]:
+    """Return the report without the display-only source_path of symbols."""
+    return {**report, 'symbols': [
+        {key: value for key, value in s.items() if key != 'source_path'}
+        for s in report.get('symbols', [])]}
 
 
 class RegionGrouper:  # pylint: disable=too-few-public-methods
@@ -84,4 +134,7 @@ class RegionGrouper:  # pylint: disable=too-few-public-methods
         names = {s.get('name') for s in region.get('sections', []) if s.get('size', 0) > 0}
         for name in names:
             groups.update(self._sections.get(name, {}))
-        return _shorten_paths(groups)
+        if self.group_by == GROUP_BY_FILE:
+            return dict(groups)
+        names = distinct_names(groups)
+        return {names[key]: size for key, size in groups.items()}

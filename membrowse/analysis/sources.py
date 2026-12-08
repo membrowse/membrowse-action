@@ -11,7 +11,7 @@ import posixpath
 import re
 import bisect
 import logging
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Dict, Iterable, Optional, Tuple
 
 from .paths import case_insensitive, is_abs, to_posix
 from .symbols import strip_compiler_suffix
@@ -160,10 +160,23 @@ class SourceFileResolver:  # pylint: disable=too-few-public-methods,too-many-ins
             The source file relative to the source root (its basename when
             outside the root or no root is set), or empty string if not found
         """
-        result = self._resolve_source_file(symbol_name, symbol_type, symbol_address)
-        if result and _CGU_HASH_PATTERN.match(result):
-            return ""
-        return result
+        return self.extract_source(symbol_name, symbol_type, symbol_address)[0]
+
+    def extract_source(
+            self,
+            symbol_name: str,
+            symbol_type: str,
+            symbol_address: int = None) -> Tuple[str, str]:
+        """Like extract_source_file, but returns (name, path): the name the
+        file is reported under, and its whole normalized DWARF path, which
+        tells files with the same name apart. Both are '' if not found."""
+        path = self._resolve_source_file(symbol_name, symbol_type, symbol_address)
+        if not path:
+            return "", ""
+        name = self._source_name(path)
+        if _CGU_HASH_PATTERN.match(name):
+            return "", ""
+        return name, posixpath.normpath(to_posix(path))
 
     def extract_source_line(self, symbol_address: Optional[int],
                             symbol_name: Optional[str] = None,
@@ -226,7 +239,8 @@ class SourceFileResolver:  # pylint: disable=too-few-public-methods,too-many-ins
             symbol_name: str,
             symbol_type: str,
             symbol_address: int = None) -> str:
-        """Internal source file resolution with priority-based fallback chain."""
+        """The DWARF path of a symbol's source file, '' if unknown, found with a
+        priority-based fallback chain."""
         # Use dictionary-based lookups for maximum performance
         if not self.dwarf_data:
             return ""  # No DWARF data available
@@ -247,7 +261,7 @@ class SourceFileResolver:  # pylint: disable=too-few-public-methods,too-many-ins
             # For FUNC symbols, if DIE points to .c file, trust it over line program
             # This handles cases with inlined functions from headers
             if symbol_type == 'FUNC' and source_file.endswith('.c'):
-                return self._source_name(source_file)
+                return source_file
 
             # For .h files, check if we should prefer the CU source file
             if (source_file.endswith('.h')
@@ -255,9 +269,9 @@ class SourceFileResolver:  # pylint: disable=too-few-public-methods,too-many-ins
                 if symbol_address in self.dwarf_data['address_to_cu_file']:
                     cu_source_file = self.dwarf_data['address_to_cu_file'][symbol_address]
                     if cu_source_file and cu_source_file.endswith('.c'):
-                        return self._source_name(cu_source_file)
+                        return cu_source_file
 
-            return self._source_name(source_file)
+            return source_file
 
         # Priority 1c: For static variables, use CU-based matching from DWARF
         # processing
@@ -288,7 +302,7 @@ class SourceFileResolver:  # pylint: disable=too-few-public-methods,too-many-ins
             symbol_address: Address of the symbol
 
         Returns:
-            The reported source file name, or empty string if not found
+            The DWARF path of the source file, or empty string if not found
         """
         static_mappings = self._static_symbol_lookup[symbol_name]
         if not static_mappings:
@@ -304,7 +318,7 @@ class SourceFileResolver:  # pylint: disable=too-few-public-methods,too-many-ins
                     mapping_cu = mapping[1]  # cu_source_file
                     if mapping_cu and self._get_basename(mapping_cu) == symbol_cu_basename:
                         source_file = mapping[2]  # best_source_file
-                        return self._source_name(source_file)
+                        return source_file
 
             # If no CU match, fall back to sequential matching
             if symbol_name not in self.used_static_mappings:
@@ -315,11 +329,11 @@ class SourceFileResolver:  # pylint: disable=too-few-public-methods,too-many-ins
                 mapping = static_mappings[index]
                 self.used_static_mappings[symbol_name] += 1
                 source_file = mapping[2]
-                return self._source_name(source_file)
+                return source_file
 
         # Fallback to first mapping if we have mappings but no address
         source_file = static_mappings[0][2]
-        return self._source_name(source_file)
+        return source_file
 
     def _resolve_by_address(self, symbol_address: int) -> str:
         """Resolve source file by symbol address."""
@@ -338,7 +352,7 @@ class SourceFileResolver:  # pylint: disable=too-few-public-methods,too-many-ins
         return ""
 
     def _prefer_cu_source(self, source_file: str, *addresses: int) -> str:
-        """The reported name of a line-program file, preferring the CU .c
+        """The path of a line-program file, preferring the CU .c
         file of the first of addresses that has one over a header (inlined
         code). The symbol's own address goes first, then the row's."""
         if source_file.endswith('.h'):
@@ -347,9 +361,9 @@ class SourceFileResolver:  # pylint: disable=too-few-public-methods,too-many-ins
                 cu_source_file = address_to_cu_file.get(address)
                 if cu_source_file:
                     if cu_source_file.endswith('.c'):
-                        return self._source_name(cu_source_file)
+                        return cu_source_file
                     break
-        return self._source_name(source_file)
+        return source_file
 
     def _resolve_fallback(self, symbol_name: str, symbol_address: int) -> str:
         """Fallback resolution methods for edge cases."""
@@ -357,7 +371,7 @@ class SourceFileResolver:  # pylint: disable=too-few-public-methods,too-many-ins
         if symbol_address is not None and symbol_address > 0:
             if symbol_address in self.dwarf_data['address_to_cu_file']:
                 source_file = self.dwarf_data['address_to_cu_file'][symbol_address]
-                return self._source_name(source_file)
+                return source_file
 
         # Try symbol with address=0 fallback
         fallback_key = (symbol_name, 0)
@@ -367,7 +381,7 @@ class SourceFileResolver:  # pylint: disable=too-few-public-methods,too-many-ins
                 fallback_key = (stripped, 0)
         if fallback_key in self.dwarf_data['symbol_to_file']:
             source_file = self.dwarf_data['symbol_to_file'][fallback_key]
-            return self._source_name(source_file)
+            return source_file
 
         # No source file information found
         return ""
