@@ -12,16 +12,16 @@ import logging
 import os
 import random
 import time
-from importlib.metadata import version
 from typing import Dict, Any
 
 import requests
 
 from ..auth.strategy import AuthContext
+from ..utils.version import package_version
 
 logger = logging.getLogger(__name__)
 
-PACKAGE_VERSION = version('membrowse')
+PACKAGE_VERSION = package_version()
 
 
 def _detect_ci_platform() -> str:

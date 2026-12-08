@@ -144,6 +144,30 @@ Pass the linker's map file (`--map-file firmware.map`) to see usage by library i
 
 See the [CLI reference](https://docs.membrowse.com) for JSON output, symbol filtering, uploading and historical onboarding.
 
+### Use it in a Zephyr workspace (`west membrowse`)
+
+Add MemBrowse to your west manifest, or to a file such as `zephyr/submanifests/membrowse.yaml`:
+
+```yaml
+manifest:
+  projects:
+    - name: membrowse
+      url: https://github.com/membrowse/membrowse-action
+      revision: main
+      path: modules/tools/membrowse
+      west-commands: scripts/west-commands.yml
+```
+
+```bash
+west update membrowse
+west packages -m membrowse pip --install
+
+west build -b nrf52840dk/nrf52840 <app>
+west membrowse
+```
+
+The ELF, linker script and map file come from the build directory. With sysbuild, every image (the application, MCUboot, ...) is reported; `--domain` picks one. Nothing is uploaded unless you pass `--upload`. See `west membrowse --help`.
+
 ### Track memory in CI (GitHub Actions)
 
 Add a workflow that reports each push and comments the diff on pull requests:

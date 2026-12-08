@@ -1,0 +1,6 @@
+name: membrowse
+
+package-managers:
+  pip:
+    requirement-files:
+      - zephyr/requirements.txt
