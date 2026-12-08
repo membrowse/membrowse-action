@@ -105,16 +105,16 @@ def _render_targets(*targets):
 
 
 def test_every_changed_region_is_a_table_row():
-    """Targets with different regions share one table; growth is red and
-    shrinkage green, and unchanged targets are named."""
+    """Targets with different regions share one table; growth is green and
+    shrinkage red, as in a git diff, and unchanged targets are named."""
     comment = _render_targets(
         _target('a', ('FLASH', 1_000, 1_024, 4_096), ('CCM', 512, 500, 0)),
         _target('b'))
     assert '**1 of 2 targets changed**' in comment
     # regions are sorted by name
-    assert (r'| **a** | CCM | $\color{#2da44e}{\textsf{-12 B}}$ | 500 B |  |'
+    assert (r'| **a** | CCM | $`\color{#e5534b}{\textsf{-12 B}}`$ | 500 B |  |'
             '\n'
-            r'|  | FLASH | $\color{#e5534b}{\textsf{+24 B}}$ | 1.00 KB | 25.0% |') in comment
+            r'|  | FLASH | $`\color{#2da44e}{\textsf{+24 B}}`$ | 1.00 KB | 25.0% |') in comment
     assert 'Unchanged: b' in comment
 
 
@@ -127,9 +127,11 @@ def test_used_size_unit(size, text):
 
 @pytest.mark.parametrize('used, text', [
     (899, '89.9%'),
-    (900, ':yellow_circle: 90.0%'), (949, ':yellow_circle: 94.9%'),
-    (950, ':red_circle: 95.0%'), (1_100, ':red_circle: 110.0%')])
-def test_nearly_full_regions_are_marked(used, text):
+    (900, r'$`\color{#bf8700}{\textsf{90.0\%}}`$'),
+    (949, r'$`\color{#bf8700}{\textsf{94.9\%}}`$'),
+    (950, r'$`\color{#e5534b}{\textsf{95.0\%}}`$'),
+    (1_100, r'$`\color{#e5534b}{\textsf{110.0\%}}`$')])
+def test_nearly_full_regions_are_colored(used, text):
     """Yellow from 90% of the limit, red from 95%."""
     assert f'| {text} |' in _render_targets(_target('a', ('FLASH', 1, used, 1_000)))
 
