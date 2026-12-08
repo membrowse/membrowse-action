@@ -296,6 +296,13 @@ def _get_top_level_regions(
     return [(name, data) for name, data in sorted_regions if name not in all_children]
 
 
+def region_used_sizes(memory_layout: Dict[str, Any]) -> Dict[str, int]:
+    """Used size of each region; a parent region's is the sum of its children."""
+    parent_to_children = _detect_parent_child_relationships(memory_layout)
+    return {name: _calculate_parent_used_size(name, memory_layout, parent_to_children)
+            for name in memory_layout}
+
+
 def _format_memory_regions(report: Dict[str, Any]) -> str:
     """Format memory regions as a table with hierarchy."""
     lines = []
@@ -303,10 +310,7 @@ def _format_memory_regions(report: Dict[str, Any]) -> str:
 
     # Detect parent-child relationships and calculate sizes
     parent_to_children = _detect_parent_child_relationships(memory_layout)
-    actual_used_sizes = {
-        name: _calculate_parent_used_size(name, memory_layout, parent_to_children)
-        for name in memory_layout.keys()
-    }
+    actual_used_sizes = region_used_sizes(memory_layout)
 
     top_level_regions = _get_top_level_regions(memory_layout, parent_to_children)
 

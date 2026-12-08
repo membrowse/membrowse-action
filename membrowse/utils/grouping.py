@@ -123,7 +123,7 @@ class RegionGrouper:  # pylint: disable=too-few-public-methods
                 covered_to = end
         return groups
 
-    def region_groups(self, region: Dict[str, Any]) -> Dict[str, int]:
+    def region_totals(self, region: Dict[str, Any]) -> Counter:
         """Bytes per group in a region, without the bytes no symbol covers.
 
         Sections are matched by name: initialized data is listed in the
@@ -134,6 +134,11 @@ class RegionGrouper:  # pylint: disable=too-few-public-methods
         names = {s.get('name') for s in region.get('sections', []) if s.get('size', 0) > 0}
         for name in names:
             groups.update(self._sections.get(name, {}))
+        return groups
+
+    def region_groups(self, region: Dict[str, Any]) -> Dict[str, int]:
+        """region_totals() with libraries named for display."""
+        groups = self.region_totals(region)
         if self.group_by == GROUP_BY_FILE:
             return dict(groups)
         names = distinct_names(groups)

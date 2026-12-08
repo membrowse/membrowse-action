@@ -142,6 +142,18 @@ mp_execute_bytecode                      0x080392f9          4,208 bytes  FUNC  
 
 Pass the linker's map file (`--map-file firmware.map`) to see usage by library instead of by source file. Files that share a name are told apart by directory (`uart/init.c`, `spi/init.c`).
 
+#### See what changed between two builds
+
+Save a report, rebuild, and compare:
+
+```bash
+membrowse report build/firmware.elf "src/linker.ld" --json-file before.json
+# change something and rebuild
+membrowse report build/firmware.elf "src/linker.ld" --compare before.json
+```
+
+It prints the change of each region, the libraries or source files behind it, and the symbols that were added, removed or resized. `membrowse compare old.json new.json` does the same for two saved reports. Create both with the same MemBrowse version and options.
+
 See the [CLI reference](https://docs.membrowse.com) for JSON output, symbol filtering, uploading and historical onboarding.
 
 ### Use it in a Zephyr workspace (`west membrowse`)
