@@ -63,6 +63,13 @@ _OUTPUT_SECTION_RE = re.compile(r'^([^\s*]\S*)\s+' + _OUTPUT_ADDRESS_SIZE)
 _OUTPUT_NAME_ONLY_RE = re.compile(r'^([^\s*(][^\s(]*)\s*$')
 _OUTPUT_ADDRESS_ONLY_RE = re.compile(r'^\s+' + _OUTPUT_ADDRESS_SIZE)
 
+# Match a temporary object of GCC's link-time optimization. The directory and
+# the random part before the first dot differ in each link of the same code;
+# only the rest names the object:
+#   /tmp/ccHRHnTH.ltrans0.ltrans.o
+_LTO_TEMP_OBJECT_RE = re.compile(
+    r'^(?:.*[/\\])?cc\w{6}\.(ltrans\d*\.ltrans\.o(?:bj)?)$')
+
 # Match archive(object) pattern: libfoo.a(bar.o) or libfoo.a(bar.cpp.obj).
 # CMake builds (especially on Windows hosts) emit objects with a .obj suffix.
 _ARCHIVE_RE = re.compile(r'^(.+\.a)\((.+\.(?:o|obj))\)$')
@@ -322,6 +329,10 @@ class MapFileParser:  # pylint: disable=too-few-public-methods
         archive_match = _ARCHIVE_RE.match(field)
         if archive_match:
             return (archive_match.group(1), archive_match.group(2))
+
+        lto_object = _LTO_TEMP_OBJECT_RE.match(field)
+        if lto_object:
+            return ('', lto_object.group(1))
 
         if field.endswith('.o') or field.endswith('.obj'):
             return ('', field)
