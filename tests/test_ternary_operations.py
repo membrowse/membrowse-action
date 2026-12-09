@@ -353,5 +353,45 @@ class TestTernaryIntegration(unittest.TestCase):
                          "FLASH should be 256K when FLASH_IMAGE_LENGTH is provided")
 
 
+class TestTernaryInsideArithmetic(unittest.TestCase):
+    """A ternary in parentheses, used as an operand of arithmetic or a call"""
+
+    def setUp(self):
+        self.evaluator = ExpressionEvaluator()
+
+    def test_defined_symbol_takes_true_branch(self):
+        """The ch32 core's bootloader offset: 62K - (DEFINED(X) ? X : 0)"""
+        self.evaluator.set_variables({'__FLASH_ORIGIN': 0x4000})
+        result = self.evaluator.evaluate_expression(
+            "62K - (DEFINED(__FLASH_ORIGIN) ? __FLASH_ORIGIN : 0)")
+        self.assertEqual(result, 62 * 1024 - 0x4000)
+
+    def test_undefined_symbol_in_untaken_branch(self):
+        """The untaken branch may name an undefined symbol, as in GNU ld"""
+        result = self.evaluator.evaluate_expression(
+            "62K - (DEFINED(__FLASH_ORIGIN) ? __FLASH_ORIGIN : 0)")
+        self.assertEqual(result, 62 * 1024)
+
+    def test_whole_expression_in_parentheses(self):
+        """A parenthesized ternary that is the whole expression"""
+        result = self.evaluator.evaluate_expression("(DEFINED(S) ? S : 64K)")
+        self.assertEqual(result, 64 * 1024)
+
+    def test_nested_parenthesized_ternaries(self):
+        """A parenthesized ternary inside another one's branch"""
+        self.evaluator.set_variables({'B': 0x200})
+        result = self.evaluator.evaluate_expression(
+            "0x100 + (DEFINED(A) ? A : (DEFINED(B) ? B : 0x10))")
+        self.assertEqual(result, 0x300)
+
+    def test_ternary_as_call_argument(self):
+        """A ternary as an argument of MIN() and MAX()"""
+        self.evaluator.set_variables({'S': 4096})
+        self.assertEqual(self.evaluator.evaluate_expression(
+            "MAX(DEFINED(S) ? S : 1K, 2K)"), 4096)
+        self.assertEqual(self.evaluator.evaluate_expression(
+            "MIN(62K, (DEFINED(T) ? T : 64K))"), 62 * 1024)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
