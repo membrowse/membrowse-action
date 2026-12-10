@@ -607,7 +607,7 @@ class ExpressionEvaluator:
             raise ExpressionEvaluationError(
                 f"Ternary nesting depth exceeds limit ({self.MAX_TERNARY_DEPTH})")
 
-        expr = expr.strip()
+        expr = self._resolve_parenthesized_ternaries(expr.strip(), depth)
 
         # Find the first '?' that's not inside parentheses
         question_pos = self._find_operator_outside_parens(expr, '?')
@@ -639,6 +639,39 @@ class ExpressionEvaluator:
         if cond_result:
             return true_value
         return false_value
+
+    def _resolve_parenthesized_ternaries(self, expr: str, depth: int) -> str:
+        """Replace each parenthesized ternary with its chosen branch.
+
+        Handles a ternary used inside arithmetic, e.g.
+        ``LENGTH = 62K - (DEFINED(X) ? X : 0)``. Only the chosen branch is
+        kept, so the other may name an undefined symbol, as in GNU ld. The
+        arguments of a call such as MIN(a ? b : c, d) are each resolved.
+        """
+        if '?' not in expr:
+            return expr
+        out = []
+        pos = 0
+        while pos < len(expr):
+            start = expr.find('(', pos)
+            if start == -1:
+                break
+            _, end = self._split_call_args(expr, start + 1)
+            if end == start + 1:  # unbalanced: leave the rest as it is
+                break
+            inner = expr[start + 1:end - 1]
+            if '?' in inner:
+                is_call = re.search(r'\w\s*$', expr[:start]) is not None
+                if is_call:
+                    args, _ = self._split_call_args(expr, start + 1)
+                    inner = ', '.join(
+                        self._evaluate_ternary(arg, depth + 1) for arg in args)
+                else:
+                    inner = self._evaluate_ternary(inner, depth + 1)
+            out.append(expr[pos:start] + '(' + inner + ')')
+            pos = end
+        out.append(expr[pos:])
+        return ''.join(out)
 
     def _find_operator_outside_parens(self, expr: str, op: str) -> int:
         """Find the position of an operator that's not inside parentheses."""
