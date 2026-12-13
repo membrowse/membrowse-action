@@ -31,7 +31,7 @@ inputs:
     required: false
     default: 'false'
   min_change:
-    description: 'Only create a comment when some memory region of some target changed by at least this much: bytes (e.g. "512", "2KB", "1MB") or percent of the region''s previous usage (e.g. "0.5%"). Budget alerts always create a comment, and an existing MemBrowse comment is still updated. Implies skip_unchanged. Smaller changes are also left out of the comment's table (a region over a budget limit stays) and their targets are listed under it as changed by less than min_change; custom templates get the threshold as min_change and a reaches_min_change flag per region. Empty (default) means no threshold.'
+    description: 'Only create a comment when some memory region of some target changed by at least this much: bytes (e.g. "512", "2KB", "1MB") or percent of the region''s previous usage (e.g. "0.5%"). Budget alerts always create a comment, and an existing MemBrowse comment is still updated. Implies skip_unchanged. Smaller changes are also left out of the comment''s table (a region over a budget limit stays) and their targets are listed under it as changed by less than min_change; custom templates get the threshold as min_change and a reaches_min_change flag per region. Empty (default) means no threshold.'
     required: false
     default: ''
   request_changes:
