@@ -7,8 +7,9 @@ this module (summary mode) and github_comment.py (file mode).
 from __future__ import annotations
 
 import html
+import math
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple, Optional
 
 from jinja2 import Environment, FileSystemLoader
 
@@ -75,6 +76,58 @@ def process_alerts(alerts_data: dict | None) -> list[dict]:
     # is_growth: an increase threshold's usage is the region's growth.
     return [{**alert._asdict(), 'is_growth': alert.budget_name == INCREASE_THRESHOLD}
             for alert in iter_budget_alerts(budgets)]
+
+
+# ── Minimum change ──────────────────────────────────────────────────
+
+class ChangeThreshold(NamedTuple):
+    """The smallest region change worth reporting (min_change): ``value``
+    bytes, or ``value`` percent of the region's previous usage."""
+    value: float
+    percent: bool = False
+
+    def __str__(self) -> str:
+        return f"{self.value:g}%" if self.percent else f"{self.value:g} bytes"
+
+    @property
+    def label(self) -> str:
+        """The threshold as a PR comment shows it: 73 B, 2,048 B, 0.5%."""
+        return f"{self.value:g}%" if self.percent else f"{self.value:,g} B"
+
+
+def region_reaches(region: dict, threshold: ChangeThreshold) -> bool:
+    """True if one changed region (from enrich_regions) moved by at least threshold."""
+    delta = abs(region.get('delta', 0))
+    if not threshold.percent:
+        return delta >= threshold.value
+    old_used = (region.get('old') or {}).get('used_size') or 0
+    if old_used <= 0:
+        # Growing from nothing is an infinite relative change.
+        return delta > 0
+    percent = delta / old_used * 100
+    # Inclusive even when float rounding lands just below the threshold:
+    # 55 / 10000 * 100 is 0.5499999999999999, which must still reach 0.55%.
+    return percent >= threshold.value or math.isclose(percent, threshold.value, rel_tol=1e-9)
+
+
+def mark_min_change(context: dict, min_change: Optional[ChangeThreshold]) -> dict:
+    """Mark which changes of a template context reach min_change, for the
+    comment to leave the smaller ones out. Adds ``min_change`` (the
+    threshold's label, or None), ``reaches_min_change`` to each region (True
+    for every region without a threshold) and ``has_significant_changes`` to
+    each target: a region reached the threshold or is over a budget limit.
+    Regions and targets are kept, so templates that ignore these fields
+    render as before."""
+    context['min_change'] = min_change.label if min_change else None
+    for target in context.get('targets', []):
+        alerted = {alert.get('region') for alert in target.get('alerts', [])}
+        for region in target.get('regions', []):
+            region['reaches_min_change'] = (
+                min_change is None or region_reaches(region, min_change))
+        target['has_significant_changes'] = any(
+            region['reaches_min_change'] or region.get('name') in alerted
+            for region in target.get('regions', []))
+    return context
 
 
 # ── Per-file changes ────────────────────────────────────────────────
@@ -305,12 +358,17 @@ def render_jinja2_template(template_path: str, context: dict) -> str:
 
 # ── Summary-specific context builder ────────────────────────────────
 
-def build_summary_template_context(summary_response: dict[str, Any]) -> dict[str, Any]:
+def build_summary_template_context(
+    summary_response: dict[str, Any],
+    min_change: Optional[ChangeThreshold] = None,
+) -> dict[str, Any]:
     """
     Build template context from summary API response.
 
     Args:
         summary_response: Parsed JSON from GET /summary API
+        min_change: Region changes smaller than this are marked as such
+            (mark_min_change)
 
     Returns:
         Dictionary with template variables:
@@ -319,6 +377,7 @@ def build_summary_template_context(summary_response: dict[str, Any]) -> dict[str
         - file_changes: Per-file rows across targets (summarize_file_changes)
         - targets_with_file_changes: How many targets changed a file
         - dashboard_url: The project's dashboard at this commit
+        - min_change, and per region and target the fields of mark_min_change
     """
     data = summary_response.get('data', {})
     targets_data = data.get('targets', [])
@@ -351,10 +410,10 @@ def build_summary_template_context(summary_response: dict[str, Any]) -> dict[str
             'has_file_changes': bool(files),
         })
 
-    return {
+    return mark_min_change({
         'targets': targets,
         'has_alerts': has_any_alerts,
         'file_changes': summarize_file_changes(targets),
         'targets_with_file_changes': sum(1 for target in targets if target['has_file_changes']),
         'dashboard_url': data.get('dashboard_url', ''),
-    }
+    }, min_change)

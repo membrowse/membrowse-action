@@ -11,6 +11,7 @@ from membrowse.utils import github_comment, github_common
 from membrowse.utils.github_comment import (
     COMMENT_MARKER, ChangeThreshold, parse_min_change, post_summary_comment,
 )
+from membrowse.utils.summary_formatter import region_reaches
 
 
 def _summary(modified_regions=None, alerts=None) -> dict:
@@ -200,16 +201,14 @@ def test_min_change_wins_over_skip_unchanged(tmp_path):
 def test_min_change_percent_boundary(delta):
     """A change of exactly the percentage reaches it despite float rounding."""
     region = {'delta': delta, 'old': {'used_size': 10_000}}
-    # pylint: disable=protected-access
-    assert github_comment._region_reaches(region, ChangeThreshold(0.55, percent=True))
-    assert not github_comment._region_reaches(region, ChangeThreshold(0.56, percent=True))
+    assert region_reaches(region, ChangeThreshold(0.55, percent=True))
+    assert not region_reaches(region, ChangeThreshold(0.56, percent=True))
 
 
 def test_min_change_from_nothing():
     """A region growing from zero bytes passes any percentage."""
     region = {'delta': 4, 'old': {'used_size': 0}}
-    # pylint: disable=protected-access
-    assert github_comment._region_reaches(region, ChangeThreshold(1000, percent=True))
+    assert region_reaches(region, ChangeThreshold(1000, percent=True))
 
 
 def test_min_change_cli(tmp_path):
@@ -225,3 +224,14 @@ def test_min_change_cli(tmp_path):
     argv[-1] = 'lots'
     with mock.patch.object(sys, 'argv', argv), pytest.raises(SystemExit):
         github_comment.main()
+
+
+def test_min_change_leaves_small_changes_out_of_the_comment(tmp_path):
+    """The comment updated for a change below min_change says so instead of
+    listing it."""
+    gh = FakeGh(existing_comment_id=99)
+    _post(tmp_path, SMALL, gh, min_change='1KB')
+    patch = next(cmd for cmd in gh.calls if 'PATCH' in cmd)
+    body = ' '.join(patch)
+    assert 'No memory changes of at least 1,024 B.' in body
+    assert 'Changed by less than 1,024 B: stm32' in body

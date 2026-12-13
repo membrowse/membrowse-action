@@ -3,18 +3,20 @@
 import argparse
 import json
 import logging
-import math
 import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import NamedTuple, Optional, Union
+from typing import Optional, Union
 
 from jinja2 import TemplateError as Jinja2TemplateError
 
 from .summary_formatter import (
+    ChangeThreshold,
     build_summary_template_context,
     enrich_files,
+    mark_min_change,
+    region_reaches,
     summarize_file_changes,
     enrich_regions, enrich_sections, process_alerts, render_jinja2_template,
 )
@@ -62,16 +64,6 @@ def _wrap_comment_body(
     return f"{header}\n{body.rstrip()}\n{footer_text}"
 
 
-class ChangeThreshold(NamedTuple):
-    """The smallest region change that makes a new PR comment worth posting:
-    ``value`` bytes, or ``value`` percent of the region's previous usage."""
-    value: float
-    percent: bool = False
-
-    def __str__(self) -> str:
-        return f"{self.value:g}%" if self.percent else f"{self.value:g} bytes"
-
-
 # Any change at all: what skip_unchanged has always meant.
 ANY_CHANGE = ChangeThreshold(1)
 
@@ -114,28 +106,13 @@ def _resolve_threshold(
     return ANY_CHANGE if skip_unchanged else None
 
 
-def _region_reaches(region: dict, threshold: ChangeThreshold) -> bool:
-    """True if one changed region (from enrich_regions) moved by at least threshold."""
-    delta = abs(region.get('delta', 0))
-    if not threshold.percent:
-        return delta >= threshold.value
-    old_used = (region.get('old') or {}).get('used_size') or 0
-    if old_used <= 0:
-        # Growing from nothing is an infinite relative change.
-        return delta > 0
-    percent = delta / old_used * 100
-    # Inclusive even when float rounding lands just below the threshold:
-    # 55 / 10000 * 100 is 0.5499999999999999, which must still reach 0.55%.
-    return percent >= threshold.value or math.isclose(percent, threshold.value, rel_tol=1e-9)
-
-
 def _has_memory_changes(context: dict, threshold: ChangeThreshold = ANY_CHANGE) -> bool:
     """True if any target in a template context has budget alerts, or changed
     a region by at least threshold (by default, changed a region at all)."""
     return any(
         target.get('has_alerts')
         or (threshold == ANY_CHANGE and target.get('has_changes'))
-        or any(_region_reaches(region, threshold) for region in target.get('regions', []))
+        or any(region_reaches(region, threshold) for region in target.get('regions', []))
         for target in context.get('targets', [])
     )
 
@@ -184,7 +161,7 @@ def review_reasons(
         if threshold is None:
             continue
         for region in target.get('regions', []):
-            if region.get('delta', 0) > 0 and _region_reaches(region, threshold):
+            if region.get('delta', 0) > 0 and region_reaches(region, threshold):
                 region_name = region.get('name', 'Unknown')
                 reasons.append(ReviewReason(
                     f"{name}/{region_name}/min_change",
@@ -311,7 +288,7 @@ def post_combined_pr_comment(  # pylint: disable=too-many-arguments,too-many-pos
 
     # Build comment body using template (custom or default)
     try:
-        context = _build_template_context(results)
+        context = _build_template_context(results, _resolve_threshold(False, min_change))
         comment_body = _render_comment_body(context, template_path, footer)
     except FileNotFoundError as e:
         logger.error("Template error: %s", e)
@@ -361,7 +338,10 @@ def post_pr_comment_from_body(body: str, pr_number: str, footer: bool = True) ->
         handle_comment_error(e, "PR comment")
 
 
-def _build_template_context(results: list[dict]) -> dict:  # pylint: disable=too-many-locals
+def _build_template_context(  # pylint: disable=too-many-locals
+    results: list[dict],
+    min_change: Optional[ChangeThreshold] = None,
+) -> dict:
     """
     Build template context from results data.
 
@@ -370,6 +350,8 @@ def _build_template_context(results: list[dict]) -> dict:  # pylint: disable=too
 
     Args:
         results: List of result dicts from each target
+        min_change: Region changes smaller than this are marked as such
+            (mark_min_change)
 
     Returns:
         Dictionary with template variables:
@@ -380,6 +362,7 @@ def _build_template_context(results: list[dict]) -> dict:  # pylint: disable=too
         - file_changes: One row per changed source file across targets
           (summarize_file_changes)
         - targets_with_file_changes: How many targets carry per-file changes
+        - min_change, and per region and target the fields of mark_min_change
     """
     targets = []
     has_any_alerts = False
@@ -418,12 +401,12 @@ def _build_template_context(results: list[dict]) -> dict:  # pylint: disable=too
             'has_file_changes': bool(files),
         })
 
-    return {
+    return mark_min_change({
         'targets': targets,
         'has_alerts': has_any_alerts,
         'file_changes': summarize_file_changes(targets),
         'targets_with_file_changes': sum(1 for target in targets if target['has_file_changes']),
-    }
+    }, min_change)
 
 
 def _get_default_template_path() -> Path:
@@ -524,7 +507,7 @@ def post_summary_comment(  # pylint: disable=too-many-arguments,too-many-positio
         return
 
     # Render template from the same response
-    context = build_summary_template_context(response)
+    context = build_summary_template_context(response, _resolve_threshold(False, min_change))
     body = _render_comment_body(context, template_path, footer)
 
     # body already includes the header/marker from _render_comment_body,
@@ -621,7 +604,8 @@ def main():
         help='Do not create a comment unless some region of some target changed by '
              'at least this much: bytes (512, 2KB, 1MB) or percent of the region\'s '
              'previous usage (0.5%%). Budget alerts always create a comment; an '
-             'existing MemBrowse comment is still updated. Implies --skip-unchanged'
+             'existing MemBrowse comment is still updated. Implies --skip-unchanged. '
+             'Smaller changes are left out of the comment\'s table'
     )
     parser.add_argument(
         '--request-changes',
