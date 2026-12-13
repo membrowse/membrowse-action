@@ -1123,9 +1123,13 @@ def run_onboard(args: argparse.Namespace) -> int:  # pylint: disable=too-many-lo
     initial_commit = getattr(args, 'initial_commit', None)
     use_explicit_commits = commits_arg is not None
 
-    # Resolve api_url: --api-url flag takes precedence over positional
+    # Resolve api_url once, into args, so every path that reads args.api_url
+    # (binary search builds its client from args) gets the flag's URL:
+    # --api-url takes precedence over the positional argument.
     api_url_flag = getattr(args, 'api_url_flag', None)
-    api_url = api_url_flag if api_url_flag is not None else args.api_url
+    if api_url_flag is not None:
+        args.api_url = api_url_flag
+    api_url = args.api_url
 
     # Validate mutually exclusive options
     if getattr(args, 'binary_search', False) and getattr(args, 'build_dirs', None):
