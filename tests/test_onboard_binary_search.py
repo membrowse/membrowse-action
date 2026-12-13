@@ -679,3 +679,25 @@ class TestMutualExclusivity:  # pylint: disable=too-few-public-methods
         assert result == 1
         # _get_repository_info should not be called
         mock_repo.assert_not_called()
+
+
+class TestApiUrlFlag:  # pylint: disable=too-few-public-methods
+    """--api-url reaches the uploads in binary search mode."""
+
+    @patch('membrowse.commands.onboard.git_submodule_update')
+    @patch('membrowse.commands.onboard.git_checkout')
+    @patch('membrowse.commands.onboard._binary_search_build_and_flush')
+    @patch('membrowse.commands.onboard._get_commit_list', return_value=['c0', 'c1'])
+    @patch('membrowse.commands.onboard._check_working_tree', return_value=True)
+    @patch('membrowse.commands.onboard._get_repository_info',
+           return_value=('main', 'head', 'repo'))
+    @patch('membrowse.commands.onboard.MemBrowseClient')
+    def test_binary_search_uploads_to_api_url_flag(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+            self, mock_client, _repo, _tree, _commits, _flush, _checkout, _submodule):
+        """Every client is created for the --api-url URL, not the default."""
+        args = _make_args(binary_search=True, dry_run=False,
+                          api_url_flag='https://core.example.com')
+        run_onboard(args)
+
+        urls = {call.args[1] for call in mock_client.call_args_list}
+        assert urls == {'https://core.example.com'}
