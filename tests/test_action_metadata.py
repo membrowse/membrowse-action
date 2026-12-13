@@ -57,3 +57,18 @@ def test_no_bash4_only_syntax(action):
     found = [n for n, line in enumerate(action.read_text(encoding='utf-8').splitlines(), 1)
              if bash4.search(line)]
     assert not found, f"bash 4 syntax at line(s) {found}"
+
+
+_SINGLE_QUOTED = re.compile(r"^\s*(?:- )?[\w-]+:\s*'(.*)'\s*$")
+
+
+@pytest.mark.parametrize('action', ACTIONS, ids=ACTION_IDS)
+def test_single_quoted_values_escape_their_quotes(action):
+    """A single-quoted YAML value writes a quote as '' ("region''s"); a lone
+    one ends the value, and GitHub then cannot load the action at all."""
+    found = []
+    for n, line in enumerate(action.read_text(encoding='utf-8').splitlines(), 1):
+        match = _SINGLE_QUOTED.match(line)
+        if match and "'" in match.group(1).replace("''", ''):
+            found.append(n)
+    assert not found, f"unescaped quote in a single-quoted value at line(s) {found}"
