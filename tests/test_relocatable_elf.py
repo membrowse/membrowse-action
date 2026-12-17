@@ -9,6 +9,7 @@ own address, so that the report has memory regions and address lookups
 
 import argparse
 import os
+import platform
 import shutil
 import subprocess
 import tempfile
@@ -76,6 +77,7 @@ def _alloc_sizes(path, writable):
                 if s['sh_flags'] & 0x2 and bool(s['sh_flags'] & 0x1) == writable}
 
 
+@unittest.skipIf(platform.system() == 'Windows', 'native gcc does not produce ELF')
 @unittest.skipUnless(shutil.which('gcc'), 'gcc not available')
 class TestRelocatableReport(unittest.TestCase):
     """Reports of modules built with gcc."""
