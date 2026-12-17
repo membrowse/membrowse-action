@@ -924,7 +924,8 @@ def upload_report(  # pylint: disable=too-many-arguments
         tuple[dict, str]: (API response data, comparison URL if available)
 
     Raises:
-        ValueError: If upload arguments are invalid
+        ValueError: If upload arguments are invalid, or the report has no
+            memory regions (and is neither identical nor a failed build)
         RuntimeError: If upload fails
     """
     # Validate upload arguments
@@ -933,6 +934,12 @@ def upload_report(  # pylint: disable=too-many-arguments
     )
     if not is_valid:
         raise ValueError(error_message)
+
+    # The API refuses such a report
+    if not (report.get('memory_layout') or identical or build_failed):
+        raise ValueError(
+            f"{report.get('file_path')}: the report has no memory regions, "
+            "as no section of the file that takes up memory has an address")
 
     # Set up log prefix
     log_prefix = _get_log_prefix(commit_info)

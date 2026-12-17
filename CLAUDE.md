@@ -237,6 +237,7 @@ membrowse/                          # Main Python package
 │   ├── sources.py                  # Source file resolution
 │   ├── symbols.py                  # ELF symbol extraction
 │   ├── sections.py                 # ELF section analysis
+│   ├── relocatable.py              # Section addresses for .ko/.o files
 │   └── mapper.py                   # Section-to-region mapping
 │
 ├── linker/                         # Linker script parsing

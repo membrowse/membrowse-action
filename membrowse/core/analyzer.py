@@ -7,6 +7,7 @@ This module provides the main ELFAnalyzer class that coordinates the analysis
 of ELF files using specialized component classes for symbols, sections, and DWARF data.
 """
 
+import logging
 import os
 from pathlib import Path
 from typing import Dict, List, Any, Optional
@@ -22,7 +23,10 @@ from ..analysis.symtab import symtab_symbols
 from ..analysis.sections import SectionAnalyzer
 from ..analysis.mapfile import MapFileResolver, OutputSectionFilter
 from ..analysis.alignment import detect_alignment_padding
+from ..analysis.relocatable import is_relocatable, lay_out_sections
 from ..linker.elf_info import ELFParser, Architecture
+
+logger = logging.getLogger(__name__)
 
 
 class ELFAnalyzer:  # pylint: disable=too-many-instance-attributes
@@ -102,6 +106,9 @@ class ELFAnalyzer:  # pylint: disable=too-many-instance-attributes
         self._elf_file_handle = open(self.elf_path, 'rb')
         try:
             self.elffile = ELFFile(self._elf_file_handle)
+            relocatable = is_relocatable(self.elffile)
+            if relocatable:
+                self.elffile = ELFFile(lay_out_sections(self.elffile))
 
             # Cache for expensive string operations and file paths
             self._system_header_cache = {}
@@ -136,6 +143,15 @@ class ELFAnalyzer:  # pylint: disable=too-many-instance-attributes
                     OutputSectionFilter(
                         self._section_analyzer.section_alloc_flags()),
                     alignment=exclude_alignment)
+                if relocatable:
+                    # Its addresses are not those of the sections laid out here
+                    logger.warning(
+                        "%s is a relocatable file: symbols are not matched to "
+                        "object files, as map file %s has no addresses for them",
+                        self.elf_path, map_file_path)
+                    padding = self._map_resolver.alignment_padding
+                    self._map_resolver = MapFileResolver.null()
+                    self._map_resolver.alignment_padding = padding
             else:
                 self._map_resolver = MapFileResolver.null()
         except Exception:
