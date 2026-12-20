@@ -289,13 +289,27 @@ _NEARLY_FULL = 90
 _ALMOST_NO_SPACE = 95
 
 
+def percent_str(percent: float) -> str:
+    """A region's utilization with two decimals. 0% and 100% are kept for
+    exactly empty and exactly full regions: a value that would only round to
+    one of them is shown as 0.01%, 99.99% or 100.01%."""
+    if percent in (0, 100):
+        return f"{percent:.0f}%"
+    text = f"{percent:.2f}%"
+    if text == '0.00%':
+        return '0.01%'
+    if text == '100.00%':
+        return '99.99%' if percent < 100 else '100.01%'
+    return text
+
+
 def utilization(region: dict) -> str:
     """How full a region is, marked yellow or red when close to its limit;
     empty without a limit."""
     if not region.get('limit_size'):
         return ''
     percent = region['utilization_pct']
-    text = f"{percent:.1f}%"
+    text = percent_str(percent)
     if percent >= _ALMOST_NO_SPACE:
         return f":red_circle: {text}"
     if percent >= _NEARLY_FULL:

@@ -115,7 +115,7 @@ def test_every_changed_region_is_a_table_row():
     # regions are sorted by name
     assert (r'| **a** | CCM | $`\color{#e5534b}{\textsf{▼ 12 B}}`$ | 500 B |  |'
             '\n'
-            r'|  | FLASH | $`\color{#2da44e}{\textsf{▲ 24 B}}`$ | 1.00 KB | 25.0% |') in comment
+            r'|  | FLASH | $`\color{#2da44e}{\textsf{▲ 24 B}}`$ | 1.00 KB | 25.00% |') in comment
     assert 'Unchanged: b' in comment
 
 
@@ -127,14 +127,25 @@ def test_used_size_unit(size, text):
 
 
 @pytest.mark.parametrize('used, text', [
-    (899, '89.9%'),
-    (900, ':yellow_circle: 90.0%'),
-    (949, ':yellow_circle: 94.9%'),
-    (950, ':red_circle: 95.0%'),
-    (1_100, ':red_circle: 110.0%')])
+    (899, '89.90%'),
+    (900, ':yellow_circle: 90.00%'),
+    (949, ':yellow_circle: 94.90%'),
+    (950, ':red_circle: 95.00%'),
+    (1_100, ':red_circle: 110.00%')])
 def test_nearly_full_regions_are_marked(used, text):
     """Yellow from 90% of the limit, red from 95%."""
     assert f'| {text} |' in _render_targets(_target('a', ('FLASH', 1, used, 1_000)))
+
+
+@pytest.mark.parametrize('used, text', [
+    (0, '0%'),
+    (1, '0.01%'),
+    (999_999, ':red_circle: 99.99%'),
+    (1_000_000, ':red_circle: 100%'),
+    (1_000_001, ':red_circle: 100.01%')])
+def test_only_empty_and_full_regions_show_0_and_100_percent(used, text):
+    """A region that is almost empty or almost full is not rounded to it."""
+    assert f'| {text} |' in _render_targets(_target('a', ('FLASH', 5, used, 1_000_000)))
 
 
 def test_no_target_is_hidden():
