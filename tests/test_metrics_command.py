@@ -279,6 +279,25 @@ class TestRunMetrics(unittest.TestCase):
             _response({'success': False, 'error': 'Target not found'}, status=404))
         self.assertEqual(code, 1)
 
+    def test_unknown_target_is_named_in_the_error(self):
+        """A missing target is named; other 404s keep the API's message."""
+        for api_error, names_target in (
+                ('Resource not found', True),
+                ('Target not found: stm32f4', True),
+                ('Project not found', False),
+                ('Endpoint not found', False)):
+            with self.assertLogs('membrowse.commands.metrics', 'ERROR') as logs:
+                code, _, _ = self._run(
+                    ['A=1', '--commit-sha', SHA] + BASE,
+                    _response({'success': False, 'error': api_error}, status=404))
+            self.assertEqual(code, 1)
+            output = '\n'.join(logs.output)
+            if names_target:
+                self.assertIn("target 'stm32f4' does not exist", output)
+            else:
+                self.assertIn(api_error, output)
+                self.assertNotIn('does not exist', output)
+
     def test_negative_values_in_every_notation_reach_the_upload(self):
         """argparse must not mistake -4e0 or -1.5e-3 for an option."""
         for value, expected in (('-4', -4), ('-4.5', -4.5), ('-.5', -0.5),

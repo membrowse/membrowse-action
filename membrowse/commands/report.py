@@ -953,7 +953,7 @@ def upload_report(  # pylint: disable=too-many-arguments
 
     # Upload to MemBrowse
     response_data = _perform_upload(
-        enriched_report, api_key, api_url, log_prefix,
+        enriched_report, api_key, api_url,
         is_github_mode=is_github_mode, client=client
     )
 
@@ -1015,7 +1015,6 @@ def _perform_upload(  # pylint: disable=too-many-arguments,too-many-positional-a
     enriched_report: dict,
     api_key: Optional[str],
     api_url: str,
-    log_prefix: str,
     is_github_mode: bool = False,
     client: Optional[MemBrowseClient] = None
 ) -> dict:
@@ -1030,8 +1029,8 @@ def _perform_upload(  # pylint: disable=too-many-arguments,too-many-positional-a
             client = MemBrowseClient(auth_context, api_url)
         return client.upload_report(enriched_report)
     except Exception as e:  # pylint: disable=broad-exception-caught
-        logger.error("%s: Failed to upload report to %s: %s", log_prefix, api_url, e)
-        raise RuntimeError(f"Failed to upload report to {api_url}: {e}") from e
+        # The caller logs the error
+        raise RuntimeError(str(e)) from e
 
 
 def _validate_upload_success(response_data: dict, log_prefix: str) -> None:

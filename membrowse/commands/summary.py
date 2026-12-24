@@ -25,8 +25,9 @@ EXIT_NO_REPORT = 2
 
 
 def _is_no_report(error: requests.exceptions.HTTPError) -> bool:
-    """Whether an API error says the commit has no report (HTTP 404 with the
-    API's "No reports found" message, not a wrong URL or a missing project)."""
+    """Whether an API error says the commit has no report, not that the URL or
+    the API key is wrong: those are 404s with their own messages. The API
+    says "No reports found" in debug mode and "Resource not found" otherwise."""
     response = error.response
     if response is None or response.status_code != 404:
         return False
@@ -34,7 +35,7 @@ def _is_no_report(error: requests.exceptions.HTTPError) -> bool:
         message = response.json().get('error', '')
     except (ValueError, AttributeError):
         return False
-    return 'no reports found' in str(message).lower()
+    return str(message).lower().startswith(('no reports found', 'resource not found'))
 
 
 def add_summary_parser(subparsers) -> argparse.ArgumentParser:

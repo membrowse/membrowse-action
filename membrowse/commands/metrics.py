@@ -370,6 +370,23 @@ def _api_data(response: Dict[str, Any]) -> Dict[str, Any]:
     return response.get('data') or {}
 
 
+def _is_unknown_target(error: requests.exceptions.HTTPError) -> bool:
+    """Whether an API error says the target does not exist.
+
+    The API answers a missing target with a 404 "Resource not found" ("Target
+    not found: ..." in debug mode); a wrong API key ("Project not found") and
+    a wrong URL ("Endpoint not found") are 404s with their own messages.
+    """
+    response = error.response
+    if response is None or response.status_code != 404:
+        return False
+    try:
+        message = str(response.json().get('error', '')).lower()
+    except (ValueError, AttributeError):
+        return False
+    return message.startswith(('resource not found', 'target not found'))
+
+
 def _auth_context(args):
     """API-key auth, or tokenless for a public-repo PR under --github.
 
@@ -411,5 +428,12 @@ def run_metrics(args) -> int:
         logger.error("%s", e)
         return 1
     except (requests.exceptions.RequestException, RuntimeError, ValueError) as e:
+        if isinstance(e, requests.exceptions.HTTPError) and _is_unknown_target(e):
+            logger.error(
+                "Metrics were not uploaded: target %r does not exist in this "
+                "MemBrowse project. Check the target name for typos; if the "
+                "target is new, upload a memory report for it first "
+                "(metrics do not create targets).", args.target_name)
+            return 1
         logger.error("Metrics command failed: %s", e)
         return 1

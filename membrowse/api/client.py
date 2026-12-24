@@ -33,6 +33,21 @@ def _detect_ci_platform() -> str:
     return 'CLI'
 
 
+def _error_detail(response: Any) -> str:
+    """The API's own error message, with a hint where it is not enough."""
+    try:
+        error = response.json().get('error')
+    except (ValueError, AttributeError):
+        return ""
+    if not error:
+        return ""
+    detail = f"\nError: {error}"
+    # The API does not say that a key is unknown, only that it has no project
+    if response.status_code == 404 and error == 'Project not found':
+        detail += " (no project matches this API key; check that the key is correct)"
+    return detail
+
+
 def _metrics_metadata(target_name: str, commit_sha: str) -> Dict[str, Any]:
     """The metadata block the /metrics endpoints identify a commit by."""
     return {'target_name': target_name, 'git': {'commit_hash': commit_sha}}
@@ -217,17 +232,8 @@ class MemBrowseClient:
                     )
                     time.sleep(delay)
                     continue
-                # Include error field from response in error message
-                error_detail = ""
-                if e.response is not None:
-                    try:
-                        response_json = e.response.json()
-                        if 'error' in response_json:
-                            error_detail = f"\nError: {response_json['error']}"
-                    except Exception:  # pylint: disable=broad-exception-caught
-                        pass
                 raise requests.exceptions.HTTPError(
-                    f"HTTP error from {url}: {e}{error_detail}",
+                    f"HTTP error from {url}: {e}{_error_detail(e.response)}",
                     response=e.response
                 ) from e
             except requests.exceptions.RequestException as e:
