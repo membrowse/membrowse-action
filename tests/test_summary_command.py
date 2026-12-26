@@ -10,7 +10,9 @@ import pytest
 import requests
 
 from membrowse.commands import summary
-from membrowse.commands.summary import DEFAULT_TEMPLATE, EXIT_NO_REPORT, run_summary
+from membrowse.commands.summary import (
+    DEFAULT_TEMPLATE, EXIT_NO_REPORT, EXIT_PENDING, run_summary,
+)
 from membrowse.utils.summary_formatter import (
     build_summary_template_context,
     render_jinja2_template,
@@ -33,20 +35,59 @@ def _http_error(status, body):
     return requests.exceptions.HTTPError(f"{status} error", response=response)
 
 
-def _run(error):
+def _run(error, wait=0):
     args = argparse.Namespace(commit_sha='a' * 40, api_key='k', api_url='https://x',
-                              json=True, template=None)
+                              json=True, template=None, wait=wait)
     with mock.patch.object(summary.MemBrowseClient, 'get_summary', side_effect=error):
         return run_summary(args)
 
 
-@pytest.mark.parametrize('message', [
-    'No reports found for commit',
-    'Resource not found',  # what the API answers outside debug mode
-])
-def test_no_report_has_its_own_exit_code(message):
-    """The API's 404 for a commit without a report exits with EXIT_NO_REPORT."""
-    assert _run(_http_error(404, f'{{"error": "{message}"}}')) == EXIT_NO_REPORT
+def test_no_report_has_its_own_exit_code():
+    """The API's "No reports found" 404 exits with EXIT_NO_REPORT."""
+    assert _run(_http_error(404, '{"error": "No reports found for commit"}')) == EXIT_NO_REPORT
+
+
+NO_REPORT = _http_error(404, '{"error": "No reports found for commit"}')
+PENDING = _http_error(404, '{"error": "Reports for this commit are pending: its uploads wait '
+                           'for the report of the build they are based on"}')
+STORED = {'success': True, 'data': {'targets': []}}
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """A clock that only sleeping advances; its value is the time slept."""
+    now = [0]
+    monkeypatch.setattr(summary.time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(summary.time, 'sleep', lambda s: now.__setitem__(0, now[0] + s))
+    return now
+
+
+def test_pending_reports_are_waited_for(clock, capsys):
+    """The summary is printed once the queued reports are stored."""
+    assert _run([PENDING, PENDING, STORED], wait=300) == 0
+    assert clock[0] == 60
+    assert '"targets"' in capsys.readouterr().out
+
+
+def test_reports_pending_after_the_wait_have_their_own_exit_code(clock):
+    """Not EXIT_NO_REPORT, on which an open change request is dismissed."""
+    assert _run(PENDING, wait=100) == EXIT_PENDING
+    assert clock[0] == 100
+    assert EXIT_PENDING not in (0, 1, EXIT_NO_REPORT)
+
+
+def test_queued_reports_given_up_are_not_no_report(clock):
+    """The commit had uploads, so its build was not skipped."""
+    assert _run([PENDING, NO_REPORT], wait=300) == EXIT_PENDING
+    assert clock[0] == 30
+
+
+def test_older_server_does_not_say_which(clock):
+    """Servers before the pending answer say "Resource not found" for a commit
+    without a report and for a pending one: neither waited for nor taken for
+    no report."""
+    assert _run(_http_error(404, '{"error": "Resource not found"}'), wait=300) == EXIT_PENDING
+    assert clock[0] == 0
 
 
 @pytest.mark.parametrize('error', [
@@ -173,7 +214,7 @@ def test_summary_prints_on_a_windows_code_page(monkeypatch):
     stdout = io.TextIOWrapper(printed, encoding='cp1252')
     monkeypatch.setattr('sys.stdout', stdout)
     args = argparse.Namespace(commit_sha='abc', api_key='k', api_url='http://x',
-                              json=False, template=None)
+                              json=False, template=None, wait=0)
     with mock.patch.object(summary.MemBrowseClient, 'get_summary', return_value=response):
         assert run_summary(args) == 0
     stdout.flush()

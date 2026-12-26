@@ -178,6 +178,7 @@ def _update_review(
     pr_number: str,
     min_change: Union[ChangeThreshold, str, None],
     commit_sha: Optional[str] = None,
+    may_dismiss: bool = True,
 ) -> None:
     """Request changes on, or clear the request from, a PR (request_changes)."""
     try:
@@ -186,6 +187,7 @@ def _update_review(
             review_reasons(context, _resolve_threshold(False, min_change)),
             commit_sha=commit_sha,
             dashboard_url=context.get('dashboard_url') or None,
+            may_dismiss=may_dismiss,
         )
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError) as e:
         handle_review_error(e)
@@ -309,7 +311,10 @@ def post_combined_pr_comment(  # pylint: disable=too-many-arguments,too-many-pos
         handle_comment_error(e, "PR comment")
 
     if request_changes:
-        _update_review(context, pr_number, min_change, commit_sha)
+        # An upload queued behind its base is answered without changes or alerts
+        queued = any(((r.get('api_response') or {}).get('data') or {}).get('status') == 'deferred'
+                     for r in results)
+        _update_review(context, pr_number, min_change, commit_sha, may_dismiss=not queued)
 
 
 def post_pr_comment_from_body(body: str, pr_number: str, footer: bool = True) -> None:

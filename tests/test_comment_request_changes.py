@@ -436,3 +436,16 @@ def test_cli_no_report():
     with mock.patch.object(sys, 'argv', ['github_comment', '--no-report']), \
             pytest.raises(SystemExit):
         github_comment.main()
+
+
+def test_queued_upload_keeps_the_open_review():
+    """In file mode, the answer to an upload queued behind its base has no
+    changes or alerts; that does not mean the commit crosses no limit."""
+    queued = {'target_name': 'stm32', 'pr_number': 42,
+              'api_response': {'success': True, 'data': {'status': 'deferred'}}}
+    gh = FakeGh([_review(5, 'CHANGES_REQUESTED', ['stm32/RAM/ram'])])
+    with mock.patch.object(github_comment, 'is_gh_cli_available', return_value=True), \
+            mock.patch.object(github_common.subprocess, 'run', gh), \
+            mock.patch.object(github_review.subprocess, 'run', gh):
+        github_comment.post_combined_pr_comment([queued], request_changes=True, commit_sha=HEAD)
+    assert not gh.dismissed and not gh.edited
