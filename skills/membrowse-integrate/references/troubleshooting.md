@@ -17,7 +17,7 @@
 ## PR comments not appearing
 - **Permissions**: Ensure the workflow has `pull-requests: write` permission.
 - **Open-source projects**: Fork PRs cannot write comments directly. Use the fork pattern (`fork-report.yml` and `fork-comment.yml`), which comments from `workflow_run`.
-- **Workflow name mismatch**: In the fork pattern, the `workflows:` value in `membrowse-comment.yml` must exactly match the `name:` field in `membrowse-report.yml` (i.e., `"MemBrowse Memory Report"`).
+- **Workflow name mismatch**: In the fork pattern, the `workflows:` value in `membrowse-comment.yml` must exactly match the `name:` field of the workflow that uploads the reports: `"MemBrowse Memory Report"` for `membrowse-report.yml`, or the existing workflow the report was added to.
 
 ## API key issues
 - Verify the secret is named exactly `MEMBROWSE_API_KEY` in repository settings.
