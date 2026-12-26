@@ -40,13 +40,18 @@ def _run(error):
         return run_summary(args)
 
 
-def test_no_report_has_its_own_exit_code():
-    """The API's "No reports found" 404 exits with EXIT_NO_REPORT."""
-    assert _run(_http_error(404, '{"error": "No reports found for commit"}')) == EXIT_NO_REPORT
+@pytest.mark.parametrize('message', [
+    'No reports found for commit',
+    'Resource not found',  # what the API answers outside debug mode
+])
+def test_no_report_has_its_own_exit_code(message):
+    """The API's 404 for a commit without a report exits with EXIT_NO_REPORT."""
+    assert _run(_http_error(404, f'{{"error": "{message}"}}')) == EXIT_NO_REPORT
 
 
 @pytest.mark.parametrize('error', [
     _http_error(404, '{"error": "Project not found"}'),
+    _http_error(404, '{"error": "Endpoint not found"}'),
     _http_error(404, '<html>Not Found</html>'),  # e.g. a wrong API URL
     _http_error(500, '{"error": "No reports found for commit"}'),
     requests.exceptions.ConnectionError('refused'),
