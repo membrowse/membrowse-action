@@ -255,24 +255,12 @@ def summarize_file_changes(targets: list[dict]) -> list[dict]:
 
 # ── Template filters ────────────────────────────────────────────────
 
-# Readable on GitHub's light and dark backgrounds.
-_GREEN = '#2da44e'
-_RED = '#e5534b'
-
-
-def _colored(text: str, color: str) -> str:
-    """Text in a color. GitHub removes styles from comments, so it is a math
-    expression; the backticks keep Markdown from changing the TeX."""
-    return rf"$`\color{{{color}}}{{\textsf{{{text}}}}}`$"
-
-
 def colored_delta(region: dict) -> str:
-    """A region's change: a red triangle up for growth, a green one down for
-    shrinkage (more memory used is worse), and the number of bytes."""
+    """A region's change: a red triangle up for growth, a plain one down for
+    shrinkage, and the number of bytes. The red one is an emoji because the
+    GitHub mobile app shows colored text (a math expression) as its source."""
     size = f"{abs(region['delta']):,} B"
-    if region['delta'] > 0:
-        return _colored(f"▲ {size}", _RED)
-    return _colored(f"▼ {size}", _GREEN)
+    return f"🔺 {size}" if region['delta'] > 0 else f"▼ {size}"
 
 
 def size_str(size: int) -> str:
