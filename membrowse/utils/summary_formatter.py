@@ -267,12 +267,12 @@ def _colored(text: str, color: str) -> str:
 
 
 def colored_delta(region: dict) -> str:
-    """A region's change: a green triangle up for growth, a red one down for
-    shrinkage (the colors of a git diff), and the number of bytes."""
+    """A region's change: a red triangle up for growth, a green one down for
+    shrinkage (more memory used is worse), and the number of bytes."""
     size = f"{abs(region['delta']):,} B"
     if region['delta'] > 0:
-        return _colored(f"▲ {size}", _GREEN)
-    return _colored(f"▼ {size}", _RED)
+        return _colored(f"▲ {size}", _RED)
+    return _colored(f"▼ {size}", _GREEN)
 
 
 def size_str(size: int) -> str:

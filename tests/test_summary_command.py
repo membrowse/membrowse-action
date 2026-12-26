@@ -118,9 +118,9 @@ def test_every_changed_region_is_a_table_row():
         _target('b'))
     assert '**1 of 2 targets changed**' in comment
     # regions are sorted by name
-    assert (r'| **a** | CCM | $`\color{#e5534b}{\textsf{▼ 12 B}}`$ | 500 B |  |'
+    assert (r'| **a** | CCM | $`\color{#2da44e}{\textsf{▼ 12 B}}`$ | 500 B |  |'
             '\n'
-            r'|  | FLASH | $`\color{#2da44e}{\textsf{▲ 24 B}}`$ | 1.00 KB | 25.00% |') in comment
+            r'|  | FLASH | $`\color{#e5534b}{\textsf{▲ 24 B}}`$ | 1.00 KB | 25.00% |') in comment
     assert 'Unchanged: b' in comment
 
 
