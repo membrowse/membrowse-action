@@ -180,12 +180,13 @@ def _not_accepted(reasons: list[ReviewReason], reviews: list[_Review]) -> list[R
     return pending
 
 
-def sync_review(
+def sync_review(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
     pr_number: str,
     reasons: list[ReviewReason],
     commit_sha: Optional[str] = None,
     dashboard_url: Optional[str] = None,
     resolved_message: str = RESOLVED_MESSAGE,
+    may_dismiss: bool = True,
 ) -> None:
     """
     Request changes on a PR while ``reasons`` is non-empty, and dismiss the
@@ -200,6 +201,9 @@ def sync_review(
         dashboard_url: Link to the change on MemBrowse, for the review text
         resolved_message: Why an open review is dismissed when ``reasons``
             is empty
+        may_dismiss: False when some of the commit's reports are pending, so
+            that no reasons does not mean within the limits: an open review
+            is then left as it is
 
     Raises:
         subprocess.CalledProcessError: If a gh command fails
@@ -224,6 +228,9 @@ def sync_review(
     pending = _not_accepted(reasons, reviews)
 
     if not pending:
+        if not may_dismiss:
+            logger.info("Some reports are pending; leaving any MemBrowse review open")
+            return
         message = resolved_message if not reasons else ACCEPTED_MESSAGE
         for review in active:
             logger.info("Nothing left to review; dismissing MemBrowse review %d",

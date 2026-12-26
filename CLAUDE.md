@@ -110,7 +110,7 @@ membrowse summary <commit-sha> --api-key "$API_KEY" --api-url "https://api.membr
 
 Used by the `comment-action` to post consolidated PR comments that summarize memory changes across all targets for a commit.
 
-Exit codes: 0 on success, 2 when MemBrowse has no report for the commit (the API's "No reports found" 404, e.g. a build the workflow skipped), 1 on any other error. The `comment-action` posts nothing on 2 and, with `request_changes`, dismisses an open MemBrowse review (`github_comment --no-report`), unless the `workflow_run` that triggered it failed.
+Exit codes: 0 on success, 2 when MemBrowse has no report for the commit (the API's "No reports found" 404, e.g. a build the workflow skipped), 4 when its reports are still pending (uploads queued behind a base build that has not reported; `--wait SECONDS`, default 300, asks again every 30 seconds first) or may be (servers before that answer say "Resource not found" for both), 1 on any other error. On 4 the `comment-action` passes with a `::warning::` and touches neither the comment nor an open review. The `comment-action` posts nothing on 2 and, with `request_changes`, dismisses an open MemBrowse review (`github_comment --no-report`), unless the `workflow_run` that triggered it failed.
 
 #### `membrowse onboard` - Historical Analysis
 

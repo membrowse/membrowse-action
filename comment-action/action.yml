@@ -35,7 +35,7 @@ inputs:
     required: false
     default: ''
   request_changes:
-    description: 'Also submit a "Request changes" review on the PR while a budget alert fires or, when min_change is set, a memory region grows by at least min_change. This action does not fail CI; set dont_fail_on_alerts: true on the report action so the alert does not fail it there either. The review is updated on later pushes and dismissed by the action once memory is back within the limits; a maintainer who accepts the increase dismisses it, and those regions are not flagged again unless they grow further. A PR whose commit has no MemBrowse report because its build was skipped (no source files changed) has nothing over a limit, so the review is dismissed then too, unless the report workflow failed. Needs "pull-requests: write"; for PRs from forks, run this action from a workflow_run workflow (true/false).'
+    description: 'Also submit a "Request changes" review on the PR while a budget alert fires or, when min_change is set, a memory region grows by at least min_change. This action does not fail CI; set dont_fail_on_alerts: true on the report action so the alert does not fail it there either. The review is updated on later pushes and dismissed by the action once memory is back within the limits; a maintainer who accepts the increase dismisses it, and those regions are not flagged again unless they grow further. A PR whose commit has no MemBrowse report because its build was skipped (no source files changed) has nothing over a limit, so the review is dismissed then too, unless the report workflow failed. While the commit''s reports are still pending, the review is left as it is. Needs "pull-requests: write"; for PRs from forks, run this action from a workflow_run workflow (true/false).'
     required: false
     default: 'false'
   verbose:
@@ -175,7 +175,7 @@ runs:
             PR_NUMBER="$EVENT_PR_NUMBER"
           fi
 
-          # Fetch summary JSON (single API call)
+          # Fetch summary JSON (waits a few minutes for pending reports)
           SUMMARY_ARGS=("$INPUT_COMMIT" --api-key "$INPUT_API_KEY" --json)
           if [ -n "$INPUT_API_URL" ]; then
             SUMMARY_ARGS+=(--api-url "$INPUT_API_URL")
@@ -199,6 +199,11 @@ runs:
               NO_REPORT_ARGS+=(--pr-number "$PR_NUMBER")
             fi
             "${{ steps.detect-python.outputs.python }}" -m membrowse.utils.github_comment "${NO_REPORT_ARGS[@]}"
+            exit 0
+          elif [ "$status" -eq 4 ]; then
+            # The commit's reports are, or may be, still on their way: this
+            # says nothing about the limits, so the PR is left as it is.
+            echo "::warning title=MemBrowse::No PR comment for $INPUT_COMMIT: its reports are pending or missing. If they are pending, re-run this job once the build it is based on has been reported."
             exit 0
           elif [ "$status" -ne 0 ]; then
             exit "$status"

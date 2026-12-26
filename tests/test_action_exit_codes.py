@@ -14,6 +14,7 @@ import pytest
 
 from membrowse.commands import report
 from membrowse.commands.report import EXIT_ALERTS
+from membrowse.commands.summary import EXIT_PENDING
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -69,9 +70,10 @@ shell_only = pytest.mark.skipif(sys.platform == 'win32',
 
 def _run_step(tmp_path, script, cli_exit, env):
     """Run an action step with `python -m membrowse` replaced by a stub that
-    prints {} and exits with cli_exit."""
+    logs its arguments to ``calls``, prints {} and exits with cli_exit."""
     stub = tmp_path / 'python'
-    stub.write_text(f'#!/bin/bash\necho {{}}\nexit {cli_exit}\n', encoding='utf-8')
+    stub.write_text(f'#!/bin/bash\necho "$*" >> {tmp_path}/calls\necho {{}}\nexit {cli_exit}\n',
+                    encoding='utf-8')
     stub.chmod(0o755)
     script = script.replace('${{ steps.detect-python.outputs.python }}', str(stub))
     output = tmp_path / 'output'
@@ -119,3 +121,16 @@ def test_metrics_action(tmp_path, cli_exit, fail_on_error, job_exit, warns):
                            'INPUT_FAIL_ON_ERROR': fail_on_error})
     assert code == job_exit
     assert ('::warning title=MemBrowse::Metrics were not uploaded for stm32' in out) == warns
+
+
+@shell_only
+def test_comment_action_leaves_the_pr_alone_while_reports_are_pending(tmp_path):
+    """Pending reports pass the job with a warning; neither the comment nor an
+    open change request is touched."""
+    code, out = _run_step(tmp_path, _step_script('comment-action/action.yml',
+                                                 '- name: Post combined PR comment'),
+                          EXIT_PENDING, {'INPUT_API_KEY': 'k', 'INPUT_COMMIT': 'a' * 40,
+                                         'INPUT_REQUEST_CHANGES': 'true'})
+    assert code == 0
+    assert '::warning title=MemBrowse::No PR comment' in out
+    assert 'github_comment' not in (tmp_path / 'calls').read_text(encoding='utf-8')
