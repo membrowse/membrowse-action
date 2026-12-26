@@ -118,8 +118,10 @@ def test_every_changed_region_is_a_table_row():
         _target('b'))
     assert '**1 of 2 targets changed**' in comment
     # regions are sorted by name
-    assert ('| **a** | CCM | ▼ 12 B | 500 B |  |\n'
-            '|  | FLASH | 🔺 24 B | 1.00 KB | 25.00% |') in comment
+    up = '<img src="https://membrowse.com/pr-comment-up.svg" alt="▲" height="10">'
+    down = '<img src="https://membrowse.com/pr-comment-down.svg" alt="▼" height="10">'
+    assert (f'| **a** | CCM | {down} 12 B | 500 B |  |\n'
+            f'|  | FLASH | {up} 24 B | 1.00 KB | 25.00% |') in comment
     assert 'Unchanged: b' in comment
 
 
@@ -173,7 +175,7 @@ def test_summary_prints_on_a_windows_code_page(monkeypatch):
     with mock.patch.object(summary.MemBrowseClient, 'get_summary', return_value=response):
         assert run_summary(args) == 0
     stdout.flush()
-    assert '🔺 1 B' in printed.getvalue().decode('utf-8')
+    assert 'alt="▲" height="10"> 1 B' in printed.getvalue().decode('utf-8')
 
 
 def test_target_link_has_the_section_changes_as_tooltip():

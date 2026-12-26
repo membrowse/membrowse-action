@@ -255,12 +255,17 @@ def summarize_file_changes(targets: list[dict]) -> list[dict]:
 
 # ── Template filters ────────────────────────────────────────────────
 
+# Served by the MemBrowse webapp. Posted comments keep loading them.
+_UP = '<img src="https://membrowse.com/pr-comment-up.svg" alt="▲" height="10">'
+_DOWN = '<img src="https://membrowse.com/pr-comment-down.svg" alt="▼" height="10">'
+
+
 def colored_delta(region: dict) -> str:
-    """A region's change: a red triangle up for growth, a plain one down for
-    shrinkage, and the number of bytes. The red one is an emoji because the
+    """A region's change: a red triangle up for growth, a green one down for
+    shrinkage, and the number of bytes. The triangles are images because the
     GitHub mobile app shows colored text (a math expression) as its source."""
-    size = f"{abs(region['delta']):,} B"
-    return f"🔺 {size}" if region['delta'] > 0 else f"▼ {size}"
+    triangle = _UP if region['delta'] > 0 else _DOWN
+    return f"{triangle} {abs(region['delta']):,} B"
 
 
 def size_str(size: int) -> str:
