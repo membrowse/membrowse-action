@@ -255,24 +255,18 @@ def summarize_file_changes(targets: list[dict]) -> list[dict]:
 
 # ── Template filters ────────────────────────────────────────────────
 
-# Readable on GitHub's light and dark backgrounds.
-_GREEN = '#2da44e'
-_RED = '#e5534b'
-
-
-def _colored(text: str, color: str) -> str:
-    """Text in a color. GitHub removes styles from comments, so it is a math
-    expression; the backticks keep Markdown from changing the TeX."""
-    return rf"$`\color{{{color}}}{{\textsf{{{text}}}}}`$"
+# Posted comments keep loading these files from main: do not move or remove them.
+_IMAGES = 'https://raw.githubusercontent.com/membrowse/membrowse-action/main/comment-action/images'
+_UP = f'<img src="{_IMAGES}/up.svg" alt="▲" height="10">'
+_DOWN = f'<img src="{_IMAGES}/down.svg" alt="▼" height="10">'
 
 
 def colored_delta(region: dict) -> str:
-    """A region's change: a green triangle up for growth, a red one down for
-    shrinkage (the colors of a git diff), and the number of bytes."""
-    size = f"{abs(region['delta']):,} B"
-    if region['delta'] > 0:
-        return _colored(f"▲ {size}", _GREEN)
-    return _colored(f"▼ {size}", _RED)
+    """A region's change: a red triangle up for growth, a green one down for
+    shrinkage, and the number of bytes. The triangles are images because the
+    GitHub mobile app shows colored text (a math expression) as its source."""
+    triangle = _UP if region['delta'] > 0 else _DOWN
+    return f"{triangle} {abs(region['delta']):,} B"
 
 
 def size_str(size: int) -> str:
