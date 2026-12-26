@@ -10,6 +10,8 @@ allowed-tools:
   - Bash(git symbolic-ref refs/remotes/origin/HEAD)
   - Bash(git remote get-url origin)
   - Bash(membrowse report *)
+metadata:
+  version: "1.5.3"
 ---
 
 # MemBrowse Integration
