@@ -118,8 +118,10 @@ def test_every_changed_region_is_a_table_row():
         _target('b'))
     assert '**1 of 2 targets changed**' in comment
     # regions are sorted by name
-    up = '<img src="https://membrowse.com/pr-comment-up.svg" alt="▲" height="10">'
-    down = '<img src="https://membrowse.com/pr-comment-down.svg" alt="▼" height="10">'
+    images = ('https://raw.githubusercontent.com/membrowse/membrowse-action/main/'
+              'comment-action/images')
+    up = f'<img src="{images}/up.svg" alt="▲" height="10">'
+    down = f'<img src="{images}/down.svg" alt="▼" height="10">'
     assert (f'| **a** | CCM | {down} 12 B | 500 B |  |\n'
             f'|  | FLASH | {up} 24 B | 1.00 KB | 25.00% |') in comment
     assert 'Unchanged: b' in comment

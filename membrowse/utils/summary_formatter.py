@@ -255,9 +255,10 @@ def summarize_file_changes(targets: list[dict]) -> list[dict]:
 
 # ── Template filters ────────────────────────────────────────────────
 
-# Served by the MemBrowse webapp. Posted comments keep loading them.
-_UP = '<img src="https://membrowse.com/pr-comment-up.svg" alt="▲" height="10">'
-_DOWN = '<img src="https://membrowse.com/pr-comment-down.svg" alt="▼" height="10">'
+# Posted comments keep loading these files from main: do not move or remove them.
+_IMAGES = 'https://raw.githubusercontent.com/membrowse/membrowse-action/main/comment-action/images'
+_UP = f'<img src="{_IMAGES}/up.svg" alt="▲" height="10">'
+_DOWN = f'<img src="{_IMAGES}/down.svg" alt="▼" height="10">'
 
 
 def colored_delta(region: dict) -> str:
