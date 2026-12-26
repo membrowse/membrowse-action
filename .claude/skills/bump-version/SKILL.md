@@ -24,22 +24,23 @@ If the branch is not `main`, stop and tell the user — do not switch branches f
 Read the current version from `pyproject.toml` (`version = "X.Y.Z"` under `[project]`). Apply the argument:
 - `patch` → `X.Y.(Z+1)`; `minor` → `X.(Y+1).0`; `major` → `(X+1).0.0`; explicit → use as given (must be greater than current).
 
-The version appears in exactly these three places — update all of them and nothing else:
+The version appears in exactly these four places — update all of them and nothing else:
 - `pyproject.toml` — `version = "…"`
 - `.claude-plugin/plugin.json` — `"version": "…"`
 - `.claude-plugin/marketplace.json` — `"version": "…"` of the plugin entry
+- `skills/membrowse-integrate/SKILL.md` — `version: "…"` under `metadata` in the frontmatter
 
-Verify with `grep -rn '"version"\|^version' pyproject.toml .claude-plugin/` that all three show the new version. Do not touch version mentions in tests or docs (those are historical references).
+Verify with `grep -rn '"version"\|^version\|^  version:' pyproject.toml .claude-plugin/ skills/membrowse-integrate/SKILL.md` that all four show the new version. Do not touch version mentions in tests or docs (those are historical references).
 
 ## 3. Branch, commit, push, PR
 
 ```bash
 git checkout -b bump-vNEW
-git add pyproject.toml .claude-plugin/plugin.json .claude-plugin/marketplace.json
+git add pyproject.toml .claude-plugin/plugin.json .claude-plugin/marketplace.json skills/membrowse-integrate/SKILL.md
 git commit -m "bump vNEW"
 git push -u origin bump-vNEW
 gh pr create --base main --head bump-vNEW --title "bump vNEW" \
-  --body "Bump version to NEW in pyproject.toml and the Claude plugin manifests."
+  --body "Bump version to NEW in pyproject.toml, the Claude plugin manifests and the membrowse-integrate skill."
 ```
 
 No `Co-Authored-By` trailers or "Generated with Claude Code" lines in the commit or PR body. If the user gave a reason for the release (e.g. "patch for #191"), add it as the first line of the PR body.
